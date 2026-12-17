@@ -1,0 +1,16 @@
+:root { --ink: #222; --paper: #faf8f3; font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+.dark { --ink: #eee; --paper: #1b1a18; }
+body { max-width: 860px; margin: 0 auto; padding: 24px; color: var(--ink); background: var(--paper); }
+header.site { display: flex; gap: 24px; align-items: center; justify-content: space-between; }
+header.site nav { display: flex; gap: 16px; }
+header.site .toggles { display: flex; gap: 8px; }
+.sound-toggle[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+a { color: inherit; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; padding: 0; list-style: none; }
+.card { border: 1px solid #ccc; border-radius: 8px; padding: 12px; }
+.filters { display: flex; gap: 12px; margin: 12px 0; }
+.backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; }
+.modal { background: var(--paper); padding: 20px; border-radius: 10px; max-width: 360px; }
+[role=tablist] { display: flex; gap: 8px; }
+[role=tab][aria-selected=true] { font-weight: bold; }
+footer { margin-top: 48px; font-size: 14px; }

@@ -1,0 +1,540 @@
+// Automatic mode in real Chromium: what ordinary elements sound like with no markup, what stays silent, and how
+// attributes override and silence it. Sounds are told apart from outside the library by their length and shape.
+import { expect, test, type Page } from '@playwright/test';
+
+type Start = { length: number; peakAt: number; peak: number; rising: boolean; crossings: number };
+declare global {
+  interface Window {
+    __heard: Start[]; // window.soundfeel is declared in wiring.spec.ts
+  }
+}
+
+// Which sound a started buffer was, from its length in samples at 48 kHz (ranges measured over 60 seeds) and,
+// where two overlap, from where its peak falls (the detent's snap comes 7 ms in; a tap peaks at once).
+function nameOf({ length, peakAt, rising }: Start): string {
+  if (length === 15360) return rising ? 'lift' : 'settle'; // a disclosure's lift, and its off version
+  if (length === 14400) return 'bloom';
+  if (length === 11520) return 'fold';
+  if (length >= 5500 && length <= 5800) return 'error';
+  if (length >= 3600 && length <= 4200) return 'discard';
+  if (length <= 330) return 'tick';
+  if (length <= 740) return 'click';
+  // A detent can run a little past the 1100 samples seen in 60 seeds; the next sounds up start near 1700.
+  if (length <= 1300) return peakAt > 200 ? 'detent' : 'tap';
+  if (length >= 1600 && length <= 1950 && peakAt > 1000) return 'copy'; // its second snap, 28 ms in, is the louder
+  if (length <= 2400) return 'toggle'; // 1754 to 2105 samples over 800 hits, on and off; discard starts near 3600
+  return `unknown(${length})`;
+}
+
+async function open(page: Page, messages: string[] = []) {
+  page.on('console', (m) => messages.push(`${m.type()}: ${m.text()}`));
+  page.on('pageerror', (e) => messages.push(`pageerror: ${e.message}`));
+  await page.addInitScript(() => {
+    window.__heard = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+      const d = this.buffer!.getChannelData(0);
+      let peakAt = 0;
+      for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > Math.abs(d[peakAt])) peakAt = i;
+      // Zero crossings in the first and last quarter: more at the end means the pitch rose.
+      const crossings = (from: number, to: number) => {
+        let n = 0;
+        for (let i = from + 1; i < to; i++) if (d[i - 1] < 0 && d[i] >= 0) n++;
+        return n;
+      };
+      const q = Math.floor(d.length / 4);
+      window.__heard.push({
+        length: d.length,
+        peakAt,
+        peak: Math.abs(d[peakAt]),
+        rising: crossings(3 * q, d.length) > crossings(0, q),
+        crossings: crossings(0, d.length) / d.length,
+      });
+      return start.apply(this, args);
+    };
+  });
+  // Tall enough that nothing scrolls: page.hover scrolls an element into view, and a scroll under the pointer
+  // sounds whatever arrives there, which would add sounds the tests do not expect.
+  await page.setViewportSize({ width: 1000, height: 2000 });
+  await page.goto('/e2e/auto.html');
+  await page.locator('body[data-ready]').waitFor({ state: 'attached' });
+  await page.click('#text'); // a neutral press: the gesture that lets audio start (a text field is silent)
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__heard.splice(0));
+}
+
+// The names of the sounds started since the last call.
+async function heard(page: Page, wait = 150): Promise<string[]> {
+  await page.waitForTimeout(wait);
+  const starts = await page.evaluate(() => window.__heard.splice(0));
+  return starts.map(nameOf);
+}
+
+test('hover: navigation links, the site header and heading links click; text, footer and article-header links do not', async ({ page }) => {
+  await open(page);
+  for (const id of ['nav-a', 'logo', 'title']) {
+    await page.hover(`#${id}`);
+    expect(await heard(page), id).toEqual(['detent']);
+    await page.hover('#text');
+    await heard(page);
+  }
+  for (const id of ['prose', 'footer-link', 'byline', 'save', 'quiet-link']) {
+    await page.hover(`#${id}`);
+    expect(await heard(page), id).toEqual([]);
+  }
+  // A link the page marked itself plays what it was given, even inside text.
+  await page.hover('#prose-explicit');
+  expect(await heard(page)).toEqual(['tick']);
+});
+
+test('a modifier attribute shapes the automatic sound without taking the element out of automatic mode', async ({ page }) => {
+  await open(page);
+  const rate = async (id: string) => {
+    let sum = 0;
+    for (let i = 0; i < 3; i++) {
+      await page.hover(`#${id}`);
+      await page.waitForTimeout(120);
+      await page.hover('#text');
+      await page.waitForTimeout(120);
+      const [hit] = await page.evaluate(() => window.__heard.splice(0));
+      expect(nameOf(hit), id).toBe('detent');
+      sum += hit.crossings;
+    }
+    return sum;
+  };
+  expect(await rate('nav-small')).toBeGreaterThan((await rate('nav-a')) * 1.15); // data-sound-pitch="1.4": smaller, higher
+});
+
+test('press: a plain button clicks; links, disabled and silenced buttons do not', async ({ page }) => {
+  await open(page);
+  await page.click('#save');
+  expect(await heard(page)).toEqual(['click']);
+  await page.click('#nav-b');
+  expect(await heard(page)).toEqual(['detent']); // the hover on the way in, and no press sound
+  await page.click('#quiet-button');
+  expect(await heard(page)).toEqual([]);
+  await page.click('#disabled', { force: true });
+  expect(await heard(page)).toEqual([]);
+});
+
+test('buttons with a state answer with the state, not a click: pressed, expanded, switch, tab', async ({ page }) => {
+  await open(page);
+  for (let i = 0; i < 4; i++) {
+    await page.click('#like');
+    await page.waitForTimeout(100); // two presses closer than 60 ms are one action
+  }
+  const like = await page.evaluate(() => window.__heard.slice(-4).map((s) => s.peak));
+  expect(await heard(page)).toEqual(['toggle', 'toggle', 'toggle', 'toggle']);
+  // Turning off is the softer version. Hits vary, so a single off hit can (rarely) beat an on hit: compare two each.
+  expect(like[1] + like[3]).toBeLessThan(like[0] + like[2]);
+  await page.click('#menu');
+  expect(await heard(page)).toEqual(['lift']);
+  await page.click('#menu');
+  expect(await heard(page)).toEqual(['settle']); // closing falls
+  await page.click('#switch');
+  expect(await heard(page)).toEqual(['toggle']);
+  await page.click('#tab2');
+  expect(await heard(page)).toEqual(['tap']); // one sound, though two tabs changed
+});
+
+test('form controls: checkbox, radio and select sound; typing and fine sliders do not; coarse sliders tick', async ({ page }) => {
+  await open(page);
+  await page.click('#check');
+  expect(await heard(page)).toEqual(['toggle']);
+  await page.click('#radio');
+  expect(await heard(page)).toEqual(['tap']);
+  await page.selectOption('#select', 'b');
+  expect(await heard(page)).toEqual(['tap']);
+  await page.fill('#text', 'hello');
+  expect(await heard(page)).toEqual([]);
+  await page.focus('#coarse');
+  await page.keyboard.press('ArrowRight');
+  expect(await heard(page)).toEqual(['tick']);
+  await page.focus('#fine');
+  await page.keyboard.press('ArrowRight');
+  expect(await heard(page)).toEqual([]);
+});
+
+test('disclosures and dialogs open and close with a swell, and the press that did it does not also click', async ({ page }) => {
+  await open(page);
+  await page.click('#summary');
+  expect(await heard(page)).toEqual(['lift']);
+  await page.click('#summary');
+  expect(await heard(page)).toEqual(['settle']);
+  await page.click('#open-dialog');
+  expect(await heard(page)).toEqual(['bloom']);
+  await page.click('#close-dialog');
+  expect(await heard(page)).toEqual(['fold']);
+  await page.click('#open-modal'); // role=dialog, added and removed
+  expect(await heard(page)).toEqual(['bloom']);
+  await page.click('#close-modal');
+  expect(await heard(page)).toEqual(['fold']);
+});
+
+test('outcomes: a submit refused by validation plays error, not a click; an alert plays error; a status is silent', async ({ page }) => {
+  await open(page);
+  await page.click('#submit');
+  expect(await heard(page)).toEqual(['error']);
+  await page.evaluate(() => (document.querySelector('#status')!.textContent = 'Saved.'));
+  expect(await heard(page)).toEqual([]);
+  await page.evaluate(() => (document.querySelector('#alert')!.textContent = 'That did not work.'));
+  expect(await heard(page)).toEqual(['error']);
+});
+
+test("a button whose own handler plays a sound does not also click", async ({ page }) => {
+  await open(page);
+  await page.click('#copy');
+  expect(await heard(page)).toEqual(['copy']);
+});
+
+test('an attribute overrides the automatic choice, and data-sound-change on a status region makes it sound', async ({ page }) => {
+  await open(page);
+  await page.click('#override');
+  expect(await heard(page)).toEqual(['discard']);
+  await page.evaluate(() => document.querySelector('#status')!.setAttribute('data-sound-change', 'tap'));
+  await page.evaluate(() => (document.querySelector('#status')!.textContent = 'Copied.'));
+  expect(await heard(page)).toEqual(['tap']);
+});
+
+test('elements added later and a whole page swap sound without another call', async ({ page }) => {
+  const messages: string[] = [];
+  await open(page, messages);
+  await page.evaluate(() => {
+    document.querySelector('#main')!.innerHTML =
+      '<nav><a href="#n" id="new-link">new</a></nav><button id="new-button">new</button><label><input type="checkbox" id="new-check"> new</label>';
+  });
+  await page.hover('#new-link');
+  expect(await heard(page)).toEqual(['detent']);
+  await page.click('#new-button');
+  expect(await heard(page)).toEqual(['click']);
+  await page.click('#new-check');
+  expect(await heard(page)).toEqual(['toggle']);
+  expect(messages).toEqual([]);
+});
+
+test('auto: false leaves only the attributes', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => window.soundfeel.init({ auto: false, remember: false }));
+  await page.click('#text'); // a new init needs a new first press
+  await heard(page);
+  await page.click('#save');
+  await page.hover('#nav-a');
+  await page.click('#check');
+  expect(await heard(page)).toEqual([]);
+  await page.click('#override');
+  expect(await heard(page)).toEqual(['discard']);
+});
+
+test('the material changes what the mechanical sounds are made of', async ({ page }) => {
+  await open(page);
+  await page.click('#save');
+  await page.waitForTimeout(150);
+  const plastic = (await page.evaluate(() => window.__heard.splice(0)))[0].length;
+  await page.evaluate(() => window.soundfeel.setMaterial('metal'));
+  await page.click('#save');
+  await page.waitForTimeout(150);
+  const metal = (await page.evaluate(() => window.__heard.splice(0)))[0].length;
+  expect(metal).toBeGreaterThan(plastic * 1.5); // metal rings on
+  await expect(page.evaluate(() => window.soundfeel.setMaterial('stone' as never))).rejects.toThrow(/Not a material/);
+});
+
+test('tuning sets a sound once for the whole site, automatic mode included; an attribute on the element wins', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => window.soundfeel.init({ remember: false, tuning: { lift: { seconds: 0.5 }, detent: { ring: 2.5 } } }));
+  await page.click('#text'); // a new init needs a new first press
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__heard.splice(0));
+  await page.click('#summary');
+  await page.waitForTimeout(150);
+  const lengths = async () => (await page.evaluate(() => window.__heard.splice(0))).map((s) => s.length);
+  expect(await lengths()).toEqual([24000]); // 0.5 s at 48 kHz, where the default lift is 15360
+  await page.hover('#nav-a');
+  await page.waitForTimeout(150);
+  expect((await lengths())[0]).toBeGreaterThan(1500); // the detent rings longer than its usual 900 to 1100 samples
+  await page.click('#summary-long');
+  await page.waitForTimeout(150);
+  expect(await lengths()).toEqual([28800]); // data-sound-seconds="0.6" on the element, over the site's 0.5
+});
+
+// ---- The first-release review: each of these failed before its fix. ----
+
+test('a dialog silenced where it opens stays silent when it is removed (review 4)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const quiet = document.querySelector('[data-sound-off]')!;
+    const modal = Object.assign(document.createElement('div'), { id: 'quiet-modal', textContent: 'Modal' });
+    modal.setAttribute('role', 'dialog');
+    quiet.append(modal);
+  });
+  expect(await heard(page)).toEqual([]);
+  await page.evaluate(() => document.querySelector('#quiet-modal')!.remove());
+  expect(await heard(page)).toEqual([]);
+});
+
+test('added elements are looked at, not the whole page again (review 5)', async ({ page }) => {
+  await open(page);
+  const scans = await page.evaluate(async () => {
+    let n = 0;
+    const all = Document.prototype.querySelectorAll;
+    Document.prototype.querySelectorAll = function (this: Document, ...a: [string]) {
+      n++;
+      return all.apply(this, a);
+    } as typeof all;
+    for (let i = 0; i < 50; i++) document.body.append(document.createElement('p'));
+    await new Promise((r) => setTimeout(r, 50));
+    Document.prototype.querySelectorAll = all;
+    return n;
+  });
+  expect(scans).toBe(0);
+});
+
+test('a wrapper with data-sound-press decides what the button inside it plays (review 6)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<div data-sound-press="discard"><button id="wrapped">Delete</button></div>'));
+  await page.click('#wrapped');
+  expect(await heard(page)).toEqual(['discard']);
+});
+
+test('only what is inside the root counts, and a root that is a sound switch is marked (review 7)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<div data-sound-press="discard"><section id="inner-root"><button id="inner">Go</button></section></div><button id="root-switch" data-sound-toggle>sound</button>');
+    window.soundfeel.init({ remember: false, root: document.querySelector('#inner-root')! });
+  });
+  await page.click('#inner'); // the new init's first press: the click sounds once the context runs
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__heard.splice(0));
+  await page.click('#inner');
+  expect(await heard(page)).toEqual(['click']); // not the discard set outside the root
+  await page.evaluate(() => window.soundfeel.init({ remember: false, root: document.querySelector('#root-switch')! }));
+  expect(await page.getAttribute('#root-switch', 'aria-pressed')).toBe('true');
+});
+
+test('an alert that arrives inside a wrapper, text already in, is announced (review 8)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<div><div role="alert">That did not work.</div></div>'));
+  expect(await heard(page)).toEqual(['error']);
+});
+
+test('modifier attributes shape slider ticks and drag pickups too (review 10)', async ({ page }) => {
+  await open(page);
+  const tick = async () => {
+    await page.focus('#coarse');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(150);
+    return (await page.evaluate(() => window.__heard.splice(0)))[0].length;
+  };
+  const plain = await tick();
+  await page.evaluate(() => document.querySelector('#coarse')!.setAttribute('data-sound-ring', '3'));
+  expect(await tick()).toBeGreaterThan(plain * 1.5);
+  const pickup = async (ring: string | null) => {
+    await page.waitForTimeout(150);
+    await page.evaluate((r) => {
+      const el = Object.assign(document.createElement('div'), { draggable: true, textContent: 'drag' });
+      if (r) el.setAttribute('data-sound-ring', r);
+      document.querySelector('#main')!.append(el);
+      el.dispatchEvent(new DragEvent('dragstart', { bubbles: true }));
+    }, ring);
+    await page.waitForTimeout(150);
+    return (await page.evaluate(() => window.__heard.splice(0)))[0].length;
+  };
+  const lifted = await pickup(null);
+  expect(await pickup('3')).toBeGreaterThan(lifted * 1.5);
+});
+
+test('debug: true logs each sound as played or skipped, with what asked and why', async ({ page }) => {
+  const messages: string[] = [];
+  await open(page, messages);
+  await page.evaluate(() => window.soundfeel.init({ remember: false, debug: true }));
+  await page.click('#text'); // the new init's first press
+  await page.waitForTimeout(100);
+  await page.click('#save');
+  await page.click('#copy'); // its handler plays copy: the automatic click is replaced
+  await page.click('#quiet-button');
+  await page.evaluate(() => window.soundfeel.setEnabled(false));
+  await page.evaluate(() => window.soundfeel.play('tap'));
+  await page.waitForTimeout(150);
+  const log = messages.filter((m) => m.startsWith('info: [soundfeel]')).map((m) => m.slice('info: [soundfeel] '.length));
+  expect(log).toEqual([
+    'played click, from <button#save> "Save"',
+    'played copy, from play()',
+    'skipped click, from <button#copy> "Copy": replaced by the sound this press caused',
+    'skipped click, from <button#quiet-button> "Quiet": silenced by data-sound-off',
+    'skipped tap, from play(): sound is off',
+  ]);
+});
+
+// ---- Review round 2: stale state and names ----
+
+test('leaving the root and coming straight back to the same element sounds again (round 2, item 4)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => window.soundfeel.init({ remember: false, root: document.querySelector('header')! }));
+  await page.click('#text'); // the new init's first press
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__heard.splice(0));
+  await page.hover('#nav-a');
+  expect(await heard(page)).toEqual(['detent']);
+  await page.hover('#text'); // outside the root
+  await page.hover('#nav-a');
+  expect(await heard(page)).toEqual(['detent']);
+});
+
+test('a hover element removed and put back under the pointer sounds again', async ({ page }) => {
+  await open(page);
+  await page.hover('#nav-a');
+  expect(await heard(page)).toEqual(['detent']);
+  await page.evaluate(() => {
+    const a = document.querySelector('#nav-a')!;
+    const next = a.nextSibling;
+    const parent = a.parentElement!;
+    a.remove();
+    parent.insertBefore(a, next);
+  });
+  await page.waitForTimeout(50);
+  const box = (await page.locator('#nav-a').boundingBox())!;
+  await page.mouse.move(box.x + 2, box.y + box.height / 2);
+  expect(await heard(page)).toEqual(['detent']);
+});
+
+test('a dialog reused inside data-sound-off after a normal open and close stays silent (round 2, item 5)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const modal = Object.assign(document.createElement('div'), { textContent: 'Modal' });
+    modal.setAttribute('role', 'dialog');
+    (window as any).__modal = modal; // the page keeps the element and reuses it, as some frameworks do
+    document.querySelector('#main')!.append(modal);
+  });
+  expect(await heard(page)).toEqual(['bloom']);
+  await page.evaluate(() => (window as any).__modal.remove());
+  expect(await heard(page)).toEqual(['fold']);
+  await page.evaluate(() => document.querySelector('[data-sound-off]')!.append((window as any).__modal));
+  expect(await heard(page)).toEqual([]);
+  await page.evaluate(() => (window as any).__modal.remove());
+  expect(await heard(page)).toEqual([]);
+});
+
+test('names are only names in the browser: play, attributes, tuning, init, setters and pads (round 2)', async ({ page }) => {
+  const messages: string[] = [];
+  await open(page, messages);
+  for (const n of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+    const result = await page.evaluate((name) => {
+      const s = window.soundfeel;
+      const threw = (f: () => unknown) => {
+        try {
+          f();
+          return 'no error';
+        } catch (e) {
+          return (e as Error).message.split(':')[0];
+        }
+      };
+      s.play(name); // unknown: one warning, nothing played
+      const b = Object.assign(document.createElement('button'), { textContent: 'x' });
+      b.setAttribute('data-sound-press', name);
+      document.querySelector('#main')!.append(b);
+      b.click();
+      b.remove();
+      return {
+        material: threw(() => s.init({ material: name as never })),
+        setMaterial: threw(() => s.setMaterial(name as never)),
+        setKey: threw(() => s.setKey(`C ${name}`)),
+        pad: threw(() => s.pad({ chord: [name] })),
+      };
+    }, n);
+    expect(result, n).toEqual({ material: 'Not a material', setMaterial: 'Not a material', setKey: 'Not a key', pad: 'Not a note name' });
+  }
+  // init() threw above, so start again; tuning keyed by these names is per name and nothing else.
+  await page.evaluate(() => window.soundfeel.init({ remember: false, tuning: JSON.parse('{"__proto__": {"ring": 3}, "constructor": {"ring": 3}}') }));
+  await page.click('#text');
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__heard.splice(0));
+  await page.hover('#nav-a');
+  expect(await heard(page)).toEqual(['detent']); // untouched by either entry
+  await page.evaluate(() => {
+    window.soundfeel.define('constructor', { about: 'x', level: 0.4, parts: [{ at: 0, contactMs: 0.3, g: 1, modes: [{ f: 1800, ms: 10, g: 1 }] }] });
+    window.soundfeel.play('constructor');
+  });
+  const [own] = await page.evaluate(() => window.__heard.splice(0));
+  expect(own.length).toBeGreaterThan(1200); // its tuning (ring 3) applied: 30 ms of ring, not the recipe's 10 ms (about 500 samples)
+  // One warning per name: the play() and the attribute name the same unknown sound.
+  expect(messages.filter((m) => m.includes('Unknown sound')).length).toBe(4);
+});
+
+// ---- Review round 3 ----
+
+test('a dialog whose surroundings were silenced while it was open does not fold when removed (round 3, item 2)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<section id="holder"><div role="dialog" id="held">Modal</div></section>');
+  });
+  expect(await heard(page)).toEqual(['bloom']);
+  await page.evaluate(() => document.querySelector('#holder')!.setAttribute('data-sound-off', ''));
+  await page.evaluate(() => document.querySelector('#held')!.remove());
+  expect(await heard(page)).toEqual([]);
+  // Its own attribute still wins.
+  await page.evaluate(() => {
+    document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<section id="holder2"><div role="dialog" id="held2" data-sound-change="bloom">Modal</div></section>');
+  });
+  expect(await heard(page)).toEqual(['bloom']);
+  await page.evaluate(() => document.querySelector('#holder2')!.setAttribute('data-sound-off', ''));
+  await page.evaluate(() => document.querySelector('#held2')!.remove());
+  expect(await heard(page)).toEqual(['fold']);
+});
+
+test('a <dialog open> added already open blooms, folds when removed, once each (round 3, item 3)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<dialog open id="native">Hello</dialog>'));
+  expect(await heard(page)).toEqual(['bloom']);
+  await page.evaluate(() => document.querySelector('#native')!.remove());
+  expect(await heard(page)).toEqual(['fold']);
+  // Added, then opened in the same task: one bloom, not two.
+  await page.evaluate(() => {
+    const d = Object.assign(document.createElement('dialog'), { id: 'native2', textContent: 'Hi' });
+    document.querySelector('#main')!.append(d);
+    d.show();
+  });
+  expect(await heard(page)).toEqual(['bloom']);
+  await page.evaluate(() => (document.querySelector('#native2') as HTMLDialogElement).close());
+  expect(await heard(page)).toEqual(['fold']);
+  await page.evaluate(() => document.querySelector('#native2')!.remove()); // closed already: no second fold
+  expect(await heard(page)).toEqual([]);
+  // Its own data-sound-change is used.
+  await page.evaluate(() => document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<dialog open data-sound-change="tap">Hi</dialog>'));
+  expect(await heard(page)).toEqual(['tap']);
+});
+
+test('a polite region added with data-sound-change and its text in sounds once (round 3, item 4)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<div><div role="status" data-sound-change="tap">Saved</div></div>'));
+  expect(await heard(page)).toEqual(['tap']);
+  await page.evaluate(() => document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<div role="status">Saved</div>')); // unmarked: silent
+  expect(await heard(page)).toEqual([]);
+});
+
+test('a root inside a nav does not make its links navigation (round 3, item 5)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<nav><section id="nav-root"><a href="#h" id="inner-link">Home</a><nav><a href="#i" id="own-nav-link">Own</a></nav></section></nav>');
+    window.soundfeel.init({ remember: false, root: document.querySelector('#nav-root')! });
+  });
+  await page.click('#text'); // the new init's first press
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__heard.splice(0));
+  await page.hover('#inner-link');
+  expect(await heard(page)).toEqual([]); // its nav is outside the root
+  await page.hover('#own-nav-link');
+  expect(await heard(page)).toEqual(['detent']); // a nav inside the root counts
+});
+
+test('a heading that is itself a link does not hover-sound; a link inside a heading does (round 4)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() =>
+    document.querySelector('#main')!.insertAdjacentHTML(
+      'beforeend',
+      '<h2 id="h-link" role="link" tabindex="0">Title</h2><h2><a id="in-h" href="#x">Linked title</a></h2>',
+    ),
+  );
+  await page.hover('#h-link');
+  expect(await heard(page)).toEqual([]);
+  await page.hover('#in-h');
+  expect(await heard(page)).toEqual(['detent']);
+});

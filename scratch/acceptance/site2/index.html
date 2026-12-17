@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Home · Mara Lindqvist</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header>
+  <nav><a href="index.html" aria-current="page">home</a><a href="work.html">work</a><a href="about.html">about</a></nav>
+  <div class="controls">
+    <label><input type="checkbox" id="theme"> dark</label>
+    <button type="button" data-sound-toggle aria-label="sound" hidden>sound</button>
+  </div>
+</header>
+<main>
+  <h1>Mara Lindqvist, furniture and object designer</h1>
+  <p>I make chairs, lamps and small things for the table, mostly in ash and brass.</p>
+  <p><a href="work.html">See the work</a> or <button id="newsletter" onclick="this.textContent='Subscribed'">subscribe to the twice-yearly letter</button></p>
+  <h2>Recent</h2>
+  <div class="cards">
+    <article class="card"><h3><a href="work.html#stool">Three-leg stool</a></h3><p>Steam-bent ash.</p><p class="tags"><a href="#">ash</a><a href="#">seating</a></p></article>
+    <article class="card"><h3><a href="work.html#lamp">Hinge lamp</a></h3><p>Brass, with a friction hinge.</p><p class="tags"><a href="#">brass</a><a href="#">light</a></p></article>
+  </div>
+</main>
+<footer>© 2026 Mara Lindqvist · <a href="mailto:hello@example.org">email</a></footer>
+<script src="main.js"></script>
+<script type="module" src="sound.js"></script>
+</body>
+</html>

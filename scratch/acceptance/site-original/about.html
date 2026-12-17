@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>About · Mara Lindqvist</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header>
+  <nav><a href="index.html">home</a><a href="work.html">work</a><a href="about.html" aria-current="page">about</a></nav>
+  <label><input type="checkbox" id="theme"> dark</label>
+</header>
+<main>
+  <h1>About</h1>
+  <p>I trained as a cabinetmaker and work from a shared studio. Commissions are open twice a year.</p>
+  <h2>Questions</h2>
+  <details><summary>Do you ship abroad?</summary><p>Yes, within Europe.</p></details>
+  <details><summary>Can I visit the studio?</summary><p>By appointment.</p></details>
+  <h2>Contact</h2>
+  <form id="contact">
+    <label>Email <input name="email" type="email" required></label>
+    <label>Message <textarea name="message" rows="4" required></textarea></label>
+    <button type="submit">Send</button>
+    <p id="form-note" class="note" aria-live="polite"></p>
+  </form>
+</main>
+<footer>© 2026 Mara Lindqvist · <a href="mailto:hello@example.org">email</a></footer>
+<script src="main.js"></script>
+</body>
+</html>

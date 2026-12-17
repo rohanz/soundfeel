@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- The page the browser tests drive. Not part of the package. -->
+<html>
+  <head><meta charset="utf-8"><title>fixture</title>
+  <style>body{font:16px sans-serif} a,button,label,details{display:block;margin:8px;padding:8px}</style></head>
+  <body>
+    <button data-sound-toggle>sound</button>
+    <nav>
+      <a href="#a" data-sound-hover id="link-a">a</a>
+      <a href="#b" data-sound-hover id="link-b">b</a>
+      <a href="#c" data-sound-hover id="link-c">c</a>
+      <a href="#d" data-sound-hover id="link-d">d</a>
+      <a href="#e" data-sound-hover id="link-e">e</a>
+      <a href="#f" data-sound-hover id="link-f">f</a>
+    </nav>
+    <div data-sound-hover="detent" id="card" style="padding:20px;border:1px solid">
+      card <span id="card-inner">inner text</span>
+      <button data-sound-hover="tap" id="card-button">nested hover element</button>
+    </div>
+    <button data-sound-press="click" id="press">press</button>
+    <button data-sound-press="true" id="jsx">as JSX writes a bare attribute</button>
+    <button data-sound-press="fold" data-sound-note="4" id="fold">fold on degree 4</button>
+    <label><input type="checkbox" data-sound-change id="check"> checkbox</label>
+    <button data-sound-change="rocker" aria-expanded="false" id="expander">expander</button>
+    <p id="plain">no sound here</p>
+    <script type="module">
+      import * as soundfeel from '/dist/index.js';
+      window.soundfeel = soundfeel;
+      soundfeel.init({ key: 'A minor' });
+      document.body.dataset.ready = '';
+    </script>
+  </body>
+</html>

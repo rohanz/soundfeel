@@ -1,0 +1,295 @@
+<!doctype html>
+<!--
+  The audition page: every sound, its waveform, and the dials that matter.
+  Static, no framework; it imports the built file, so run `npm run demo`
+  (builds, then serves http://localhost:4173/demo/).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>soundfeel: audition</title>
+    <style>
+      :root {
+        --ink: #1d1d1b;
+        --soft: #6b6a64;
+        --line: #d9d6cc;
+        --paper: #f6f4ee;
+        --card: #fffdf8;
+        --accent: #b4532a;
+        font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, sans-serif;
+        color: var(--ink);
+        background: var(--paper);
+      }
+      body { margin: 0; padding: 32px clamp(16px, 4vw, 48px) 64px; max-width: 1180px; }
+      h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+      h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--soft); margin: 28px 0 10px; font-weight: 600; }
+      p { margin: 0 0 8px; color: var(--soft); max-width: 70ch; }
+      code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+      button, select, input { font: inherit; color: inherit; }
+      .bar { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; margin-top: 16px; }
+      .bar label { display: flex; gap: 6px; align-items: center; }
+      [data-sound-toggle] { padding: 6px 12px; border: 1px solid var(--ink); background: none; border-radius: 999px; cursor: pointer; }
+      [data-sound-toggle][aria-pressed='true'] { background: var(--ink); color: var(--card); }
+      .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: start; }
+      @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+      .sound { text-align: left; padding: 8px 10px 6px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+      .sound:hover { border-color: var(--soft); }
+      .sound[aria-current='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+      .sound b { font-weight: 600; }
+      .sound canvas { display: block; width: 100%; height: 34px; margin-top: 4px; }
+      .panel { position: sticky; top: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+      .panel h3 { margin: 0; font-size: 18px; }
+      .panel canvas { width: 100%; height: 140px; display: block; margin: 10px 0 4px; background: #fbfaf5; border: 1px solid var(--line); border-radius: 4px; }
+      .facts { font: 12px ui-monospace, Menlo, monospace; color: var(--soft); }
+      .dial { display: grid; grid-template-columns: 74px 1fr 64px; gap: 8px; align-items: center; margin: 8px 0; }
+      .dial output { font: 12px ui-monospace, Menlo, monospace; text-align: right; color: var(--soft); }
+      .dial.unused { opacity: 0.35; }
+      .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+      .row button { padding: 6px 12px; border: 1px solid var(--line); background: var(--paper); border-radius: 6px; cursor: pointer; }
+      .row button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+      pre { background: #f0ede4; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; margin: 10px 0 0; }
+      .try { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      .try a { color: var(--ink); }
+      .try button { padding: 6px 12px; border: 1px solid var(--line); background: var(--card); border-radius: 6px; cursor: pointer; }
+      .try [aria-pressed='true'], .try [aria-checked='true'] { background: var(--ink); color: var(--card); }
+      .auto { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 12px; }
+      .auto nav { display: flex; gap: 14px; }
+      .auto h3 { margin: 0; font-size: 16px; }
+      .auto p { margin: 0; }
+    </style>
+  </head>
+  <body>
+    <h1>soundfeel: audition</h1>
+    <p>
+      Every sound is computed in the browser; there are no audio files. Pick a sound to play it, see the waveform of a hit
+      like the one you heard (every hit differs slightly), and turn the dials. The material changes every
+      mechanical sound.
+    </p>
+
+    <!-- The audition controls are silenced for automatic mode: each one already plays what it is about. -->
+    <div class="bar" data-sound-off>
+      <button data-sound-toggle>sound</button>
+      <label>key
+        <select id="tonic"></select>
+        <select id="mode"><option>major</option><option>minor</option></select>
+      </label>
+      <label>material <select id="material"></select></label>
+      <label>master <input id="master" type="range" min="0" max="1" step="0.05" value="1" /></label>
+      <label>pad <select id="pad-degree"><option value="">off</option></select></label>
+    </div>
+
+    <div class="layout" data-sound-off>
+      <div id="families"></div>
+      <aside class="panel" aria-live="polite">
+        <h3 id="name"></h3>
+        <p id="about"></p>
+        <p><b>Use for:</b> <span id="use"></span></p>
+        <canvas id="wave" width="740" height="280"></canvas>
+        <div class="facts" id="facts"></div>
+        <div id="dials"></div>
+        <div class="row">
+          <button class="primary" id="again">play again (space)</button>
+          <button id="reset">reset dials</button>
+        </div>
+        <pre><code id="code"></code></pre>
+      </aside>
+    </div>
+
+    <h2>The attributes, live</h2>
+    <p>The same library wired by markup: hover the links, press the buttons, tick the box, open the details.</p>
+    <div class="try">
+      <a href="#" data-sound-hover>hover me</a>
+      <a href="#" data-sound-hover>and me</a>
+      <a href="#" data-sound-hover>and me</a>
+      <a href="#" data-sound-hover data-sound-pitch="1.3">a smaller one</a>
+      <button data-sound-press="click">click</button>
+      <button data-sound-press="success">success</button>
+      <button data-sound-press="error">error</button>
+      <button data-sound-press="fold" data-sound-note="4">fold on degree 4</button>
+      <label><input type="checkbox" data-sound-change /> toggle</label>
+      <details data-sound-change="rocker"><summary>details</summary>Opened and closed with a rocker.</details>
+    </div>
+
+    <h2>Automatic mode, live</h2>
+    <p>
+      Ordinary markup with no sound attributes: init() alone decides what each element sounds like. Hover the menu links and the
+      heading; the link in the text stays silent, by design. The material above applies here too.
+    </p>
+    <div class="auto try">
+      <nav aria-label="example"><a href="#">Work</a><a href="#">About</a><a href="#">Contact</a></nav>
+      <h3><a href="#">A card title link</a></h3>
+      <p>Running text with <a href="#">a link inside it</a>, which is silent.</p>
+      <div class="try">
+        <button type="button">a plain button</button>
+        <button type="button" aria-pressed="false" id="like">like</button>
+        <button type="button" role="switch" aria-checked="false" id="switch">switch</button>
+        <label><input type="checkbox" /> checkbox</label>
+        <label><input type="radio" name="demo-r" /> one</label>
+        <label><input type="radio" name="demo-r" /> two</label>
+        <select><option>a select</option><option>another</option></select>
+        <label>steps <input type="range" min="0" max="8" value="4" /></label>
+      </div>
+      <div class="try">
+        <details><summary>a disclosure</summary>Opens with a lift, closes falling.</details>
+        <button type="button" id="open-dialog">open a dialog</button>
+        <dialog id="dialog"><p>A dialog blooms open and folds shut.</p><form method="dialog"><button>close</button></form></dialog>
+        <form class="try" onsubmit="event.preventDefault()"><input required placeholder="required field" /><button>submit empty</button></form>
+      </div>
+    </div>
+
+    <script type="module">
+      import { init, play, renderSound, sounds, setKey, setLevel, setMaterial, materials, pad } from '../dist/index.js';
+
+      const FAMILIES = { mechanical: 'Mechanical', chime: 'Chimes', swell: 'Swells and glides', cue: 'Cues' };
+      // Which dials each sound listens to.
+      const DIALS = {
+        intensity: { min: 0, max: 1, step: 0.01, start: 0.5, for: (n, d) => !['fold', 'bloom', 'lift', 'settle'].includes(n) },
+        pitch: { min: 0.5, max: 2, step: 0.01, start: 1, for: (n, d) => d.family === 'mechanical' && n !== 'tine' },
+        note: { min: -3, max: 15, step: 1, start: 1, for: (n) => n !== 'error' && (sounds[n].family !== 'mechanical' || n === 'tine') },
+        level: { min: 0, max: 1.5, step: 0.01, start: 1, for: () => true },
+        // Tuning by ear: the dials an owner uses to fit sounds to a site. The snippet below gives the init() form.
+        ring: { min: 0.3, max: 3, step: 0.01, start: 1, for: (n, d) => d.family === 'mechanical' },
+        tone: { min: 0.3, max: 3, step: 0.01, start: 1, for: (n, d) => d.family === 'mechanical' },
+        seconds: { min: 0.1, max: 2, step: 0.01, start: (n) => ({ fold: 0.24, bloom: 0.3 })[n] ?? 0.32, for: (n, d) => d.family === 'swell' },
+        wet: { min: 0, max: 1, step: 0.01, start: (n, d) => d.wet, for: (n, d) => d.family === 'chime' || d.family === 'cue' },
+      };
+      const TONICS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+      init({ remember: false });
+      let key = 'C major';
+      let material = 'plastic';
+      let selected = 'detent';
+      let seed = 1;
+      const settings = {}; // per sound: only the dials that have been moved
+
+      const $ = (id) => document.getElementById(id);
+      for (const t of TONICS) $('tonic').append(new Option(t));
+      for (const m of materials) $('material').append(new Option(m));
+      for (let d = 1; d <= 7; d++) $('pad-degree').append(new Option(`degree ${d}`, String(d)));
+
+      function draw(canvas, samples, color = '#1d1d1b') {
+        const g = canvas.getContext('2d');
+        const { width: w, height: h } = canvas;
+        g.clearRect(0, 0, w, h);
+        let top = 0;
+        for (const x of samples) top = Math.max(top, Math.abs(x));
+        // Drawn on a fixed scale (full scale = 0.4) so levels compare across sounds; quiet sounds look small.
+        const scale = (h / 2) / 0.4;
+        g.strokeStyle = '#e4e0d4';
+        g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+        g.fillStyle = color;
+        const per = samples.length / w;
+        for (let px = 0; px < w; px++) {
+          let lo = 0, hi = 0;
+          for (let i = Math.floor(px * per); i < Math.floor((px + 1) * per); i++) { lo = Math.min(lo, samples[i]); hi = Math.max(hi, samples[i]); }
+          g.fillRect(px, h / 2 - hi * scale, 1, Math.max(1, (hi - lo) * scale));
+        }
+        return top;
+      }
+
+      function options(name) { return { ...settings[name] }; }
+
+      function show() {
+        const def = sounds[selected];
+        $('name').textContent = selected;
+        $('about').textContent = def.about;
+        $('use').textContent = def.use;
+        const samples = renderSound(selected, options(selected), { key, material, seed });
+        const top = draw($('wave'), samples);
+        $('facts').textContent = `${(samples.length / 48).toFixed(0)} ms · peak ${top.toFixed(3)} (${(20 * Math.log10(top)).toFixed(1)} dBFS) · stated ${def.level.toFixed(3)} · seed ${seed}`;
+        $('dials').innerHTML = '';
+        for (const [dial, spec] of Object.entries(DIALS)) {
+          const used = spec.for(selected, def);
+          const start = typeof spec.start === 'function' ? spec.start(selected, def) : spec.start;
+          const value = settings[selected]?.[dial];
+          const row = document.createElement('label');
+          row.className = 'dial' + (used ? '' : ' unused');
+          row.innerHTML = `<span>${dial}</span><input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${value ?? start}" ${used ? '' : 'disabled'}><output>${value ?? 'default'}</output>`;
+          row.querySelector('input').addEventListener('input', (e) => {
+            settings[selected] = { ...settings[selected], [dial]: Number(e.target.value) };
+            row.querySelector('output').textContent = e.target.value;
+            code();
+          });
+          row.querySelector('input').addEventListener('change', () => audition());
+          $('dials').append(row);
+        }
+        const off = document.createElement('label');
+        off.className = 'dial';
+        off.innerHTML = `<span>off</span><input type="checkbox" ${settings[selected]?.off ? 'checked' : ''} style="justify-self:start"><output></output>`;
+        off.querySelector('input').addEventListener('change', (e) => {
+          settings[selected] = { ...settings[selected], off: e.target.checked || undefined };
+          audition();
+        });
+        $('dials').append(off);
+        code();
+        for (const b of document.querySelectorAll('.sound')) b.setAttribute('aria-current', String(b.dataset.name === selected));
+      }
+
+      function code() {
+        const o = Object.fromEntries(Object.entries(settings[selected] ?? {}).filter(([, v]) => v !== undefined));
+        const js = (x) => `{ ${Object.entries(x).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(', ')} }`;
+        // The dials that describe the sound itself (not the note or off version of one call) can be set once per site.
+        const { note, off, chord, ...lasting } = o;
+        $('code').textContent =
+          `play('${selected}'${Object.keys(o).length ? `, ${js(o)}` : ''})` +
+          (Object.keys(lasting).length ? `\n\n// or once for the whole site:\ninit({ tuning: { ${selected}: ${js(lasting)} } })` : '');
+      }
+
+      function audition() {
+        seed = (seed * 7919 + 13) % 100000;
+        play(selected, options(selected));
+        show();
+      }
+
+      // The palette, grouped by family, each with a thumbnail of its default waveform.
+      for (const [family, title] of Object.entries(FAMILIES)) {
+        const h = document.createElement('h2');
+        h.textContent = title;
+        const grid = document.createElement('div');
+        grid.className = 'grid';
+        for (const [name, def] of Object.entries(sounds)) {
+          if (def.family !== family) continue;
+          const b = document.createElement('button');
+          b.className = 'sound';
+          b.dataset.name = name;
+          b.innerHTML = `<b>${name}</b><canvas width="300" height="60"></canvas>`;
+          b.addEventListener('click', () => { selected = name; audition(); });
+          grid.append(b);
+        }
+        $('families').append(h, grid);
+      }
+      // Thumbnails follow the key and the material.
+      const thumbnails = () => {
+        for (const b of document.querySelectorAll('.sound')) {
+          draw(b.querySelector('canvas'), renderSound(b.dataset.name, {}, { key, material }));
+        }
+      };
+      thumbnails();
+
+      $('again').addEventListener('click', audition);
+      $('reset').addEventListener('click', () => { delete settings[selected]; audition(); });
+      document.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); audition(); }
+      });
+      const rekey = () => { key = `${$('tonic').value} ${$('mode').value}`; setKey(key); thumbnails(); show(); };
+      $('material').addEventListener('change', (e) => { material = e.target.value; setMaterial(material); thumbnails(); audition(); });
+      // The page's own behaviour for the automatic-mode example, as any site would have it.
+      const flip = (el, attr) => el.setAttribute(attr, String(el.getAttribute(attr) !== 'true'));
+      $('like').addEventListener('click', (e) => flip(e.currentTarget, 'aria-pressed'));
+      $('switch').addEventListener('click', (e) => flip(e.currentTarget, 'aria-checked'));
+      $('open-dialog').addEventListener('click', () => $('dialog').showModal());
+      $('tonic').addEventListener('change', rekey);
+      $('mode').addEventListener('change', rekey);
+      $('master').addEventListener('input', (e) => setLevel(Number(e.target.value)));
+      let held;
+      $('pad-degree').addEventListener('change', (e) => {
+        held?.stop();
+        held = e.target.value ? pad({ note: Number(e.target.value) }) : undefined;
+      });
+      show();
+      document.body.dataset.ready = '';
+    </script>
+  </body>
+</html>

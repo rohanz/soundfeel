@@ -1,0 +1,604 @@
+# soundfeel
+
+> Synthesised interface sounds for websites: physically modelled clicks and switches, and chimes, swells and pads
+> tuned to one key. No audio files, no runtime dependencies, ESM with types, about 12 KB gzipped. One init() call
+> sounds ordinary links, buttons and controls by what they are (automatic mode); attributes override or silence it;
+> also playable from code. Handles the browser rules (audio only after a gesture, an on/off switch that is
+> remembered, quiet in background tabs, no clipping) with quiet defaults.
+
+This file is the whole reference: the setup, every attribute, every function, every sound, and worked examples.
+If you are a coding agent asked to add sound to a site, also read SKILL.md for the step-by-step procedure.
+
+## Setup
+
+With a bundler: `npm install soundfeel`, then `import { init } from 'soundfeel'`.
+Without one: copy `dist/soundfeel.min.js` (one file, no imports) into the site and
+`import { init } from '/path/to/soundfeel.min.js'` inside a `<script type="module">`. Browsers load module scripts
+only over http(s), not from a page opened as a file (`file://`); test through a local server. Classic scripts
+on the same page can stay as they are; to sound something a classic script decides (a form's result), have it
+dispatch an event on `document` and play from the module. One shared module, included on every page:
+
+```js
+// classic script, where the result is known (bubbles is not needed: the event is sent on document itself):
+//   document.dispatchEvent(new CustomEvent('sound:result', { detail: { ok } }));
+// /js/sound.js, loaded on every page with <script type="module" src="/js/sound.js"></script>:
+import { init, play } from '/js/soundfeel.min.js';
+init({ key: 'C major', enabled: false }); // the owner's choice; a visitor's remembered choice overrides it
+document.addEventListener('sound:result', (e) => play(e.detail.ok ? 'success' : 'error')); // harmless on pages without the form
+for (const s of document.querySelectorAll('[data-sound-toggle]')) s.hidden = false; // see below
+```
+
+If the site must also work from `file://`, give every switch `hidden` and un-hide them from the module (last
+line above), so there is no dead button where the module cannot load. When copying the file by hand, copy the package's `LICENSE` beside it (the file's first line names
+the licence, but the MIT terms ask for the full notice).
+
+Call `init()` once per page load, in the browser. There is one instance per page: calling `init()` again
+destroys the current one (listeners, audio context, pads) and starts over with the new options, which are not
+merged with the old. Two components each calling `init()` with their own `root` replace each other; call it
+once, high up.
+
+| function | before init() | on a server (no window) |
+| --- | --- | --- |
+| `play()`, `pad()`, `setEnabled()` | call `init()` with defaults first (so sound can start even with no `init()` in the code) | do nothing; `pad()` returns a handle that does nothing |
+| `setLevel()`, `setKey()`, `setMaterial()` | do nothing (but still throw on a bad value) | do nothing |
+| `isEnabled()` | `false` | `false` |
+| `destroy()` | nothing | nothing |
+| `renderSound()`, `define()`, `keyNote()`, `keyChord()`, `noteHz()`, `sounds` | work: they need no browser | work |
+
+After `destroy()`, a later `play()` (a pending fetch's callback, say) starts a new instance with defaults. To be
+sure nothing sounds, use `allow: () => false`, not the absence of `init()`.
+
+### What a bad value does
+
+One rule at every entry point: a number that is not finite (`NaN`, `Infinity`, a string) throws a `RangeError`
+naming the option; a finite number outside its range is clamped into it. `play()` catches the error and logs one
+console warning instead, so a page never breaks over a sound. An attribute (`data-sound-pitch="big"`) that is not
+a finite number is ignored, as if absent. An unknown sound name: `play()` warns once per name (for the first 32
+names), `renderSound()` throws. Names are only names: `constructor`, `__proto__` and the like are unknown sounds,
+modes, materials and keys, never something inherited. A malformed key, material or note name throws (in `play()`, warns). `define()` throws on a recipe of the
+wrong shape and clamps its numbers (see Recipes).
+
+| value | range (clamped) | | value | range (clamped) |
+| --- | --- | --- | --- | --- |
+| `intensity` | 0 to 1 | | `ring`, `tone` | 0.3 to 3 |
+| `pitch` | 0.25 to 4 | | `seconds` | 0.1 to 2 |
+| `note` (and degrees) | -21 to 29, rounded | | `wet` | 0 to 1 |
+| `level` (play, pad) | 0 to 2 | | `level` (init, setLevel) | 0 to 1 |
+| `chord` | at most 8 note names | | `low` (keyNote, keyChord) | 20 to 20000 Hz |
+
+## Automatic mode (on by default)
+
+`init()` alone gives a site sound, decided from what each element is: its element type, `role` and ARIA state,
+never its class names. It is sparse on purpose: one hover sound, and only where hovering means choosing where to
+go; one sound per action; nothing for continuous movement. It works on elements added later and across
+client-side page swaps, and each event costs a few `closest()` checks on the one element involved, whatever the
+size of the page. `init({ auto: false })` turns it off and leaves only the attributes below.
+
+| what the element is | what it plays |
+| --- | --- |
+| a link (`a[href]`, `role=link`) inside `nav`, `role=navigation`, a menu, or the page's own `header`/`role=banner` | `detent` on hover |
+| a link that is inside a heading or holds one (a card title), `role=menuitem` | `detent` on hover |
+| any other link: in running text, footers, an article's header, lists | nothing |
+| `button`, `role=button`, `input` of type submit, button, reset or image, with no state of its own | `click` on press |
+| a button with `aria-pressed` | `toggle` as it changes (the softer, lower off version when it turns off) |
+| a button with `aria-expanded` (a disclosure or menu button; not comboboxes) | `lift` opening, falling as it closes |
+| `role=switch`, `role=checkbox`, `role=menuitemcheckbox` with `aria-checked` | `toggle`, off version when unchecked |
+| `role=radio`, `role=menuitemradio` becoming checked; `role=tab` becoming selected | `tap` |
+| `<input type=checkbox>` | `toggle`, off version when unchecked |
+| `<input type=radio>`, `<select>` | `tap` |
+| `<input type=range>` with 20 steps or fewer ((max - min) / step <= 20) | `tick` at each step; finer sliders are silent |
+| `<details>` opening and closing | `lift`, rising open and falling closed |
+| `<dialog>` opening and closing (including one added already open, and one removed while open); a `role=dialog`/`role=alertdialog` added to the page visible, and removed again | `bloom` opening, `fold` closing; one added to or removed from inside `data-sound-off` is silent; one opened or closed in place is judged by where it is at that moment; its own `data-sound-change` always wins |
+| a submit the browser refuses because a field is invalid | `error` (instead of the click) |
+| text appearing in a `role=alert` or `aria-live=assertive` region | `error` |
+| a `draggable=true` element picked up; something dropped on a drop target | `pickup`; `knock` |
+
+Silent: typing, focus, scrolling, page load, fine sliders, polite live regions (`role=status`,
+`aria-live=polite`: they also announce good news, so the library cannot tell what they mean), disabled elements
+(`disabled`, `aria-disabled=true`), hover on buttons and press on links. A press on a link that loads a new page
+would be cut off as it unloads, and one sound per element keeps a click from sounding twice.
+
+One sound per action is done by timing, not by tracking actions, and these are its exact rules:
+
+| rule | what it does |
+| --- | --- |
+| the automatic click waits 10 ms | it plays only if no sound at all was asked for (by anything: a state change, a dialog, your handler's `play()`, even one that turned out silent) since the press. So `play('copy')` in the click handler replaces the click; `play()` after an `await` usually comes later and does not |
+| automatic answers under 60 ms apart | are one action (a menu button expanding as its menu appears): only the first plays. A state change later than that plays after the click |
+| the same sound under 14 ms after itself | is dropped; faster repeats than about 90 ms apart are turned down (to 0.4 at the fastest), so a quick run keeps a steady loudness |
+
+So a press whose outcome comes from a request is the click and then, later, the outcome: two sounds for two
+moments. Whether to keep the click is a judgement about how long the wait feels (see "How to use it well").
+
+What silences what:
+
+| | automatic sound | `data-sound-*` attributes | your `play()` / `pad()` |
+| --- | --- | --- | --- |
+| `data-sound-off` on the element or around it | silenced | still play | still play (they name no element) |
+| `disabled` or `aria-disabled=true` on the element itself | silenced | a disabled button fires no click anyway | still play |
+| `aria-disabled=true` on an ancestor only | not silenced | play | play |
+| sound off, visitor away, `allow()` false, no gesture yet | silenced | silenced | silenced |
+
+Taking sound away and overriding it, which is the remaining work:
+- `data-sound-off` on an element silences automatic sound on it and everything inside it (a long list of
+  controls, a toolbar, a whole region). It does not silence attributes inside it, nor the form's validation
+  `error` on fields outside it, nor sounds your code plays: to quieten a form, put it on the form.
+- Any element with its own `data-sound-hover`, `data-sound-press`, `data-sound-change` or `data-sound-toggle` is
+  wired only by its attributes: automatic mode leaves it alone. So `data-sound-press="discard"` on a delete button
+  replaces its click, and a nav link given only `data-sound-press="fold"` loses its automatic hover (add
+  `data-sound-hover` too to keep it). Only that element's own automatic sounds go: a submit button with
+  `data-sound-press` still lets its form's fields play `error` when the browser refuses an empty submit, and the
+  attribute then plays as well (so put outcome sounds like `send` in code, after the send succeeds, not on the
+  button).
+- A polite status region sounds if you mark it: `data-sound-change="tap"` on a `role=status` element plays when
+  its text changes ("Copied", "Saved").
+- What automatic mode cannot know (whether a fetch worked, that a button copies or sends), play from code:
+  `play('success')`, `play('copy')`.
+
+## Attributes (to override automatic mode, or to wire by hand with auto: false)
+
+These work anywhere under `root` (default the document; the root element itself counts), including on elements
+added later. Nothing above the root is looked at (a root inside a page's `<nav>` does not make its links
+navigation), except `data-sound-off`: a silence put around the root still
+holds. Shadow DOM and iframes are not looked into; portals count if they render inside the root. `play()`, the
+first-gesture listeners and presence (tab hidden, window idle) are page-wide whatever the root.
+
+What counts as a change (for automatic mode and `data-sound-change` alike):
+
+| change | sounds? |
+| --- | --- |
+| a `change` event from a checkbox, radio, select or other input (what the visitor's own input fires) | yes |
+| setting `.checked` or `.value` from code | no: the browser fires no event (dispatch one if it should sound) |
+| `aria-pressed`, `aria-checked`, `aria-expanded`, `aria-selected` set to a new value, by anyone | yes; "true" is on, anything else ("false", "mixed", removed) is off |
+| the `open` attribute appearing or going (`<details>`, `<dialog>`) | yes |
+| a `role=dialog`/`role=alertdialog` element added to the page visible, or a `<dialog>` added already open; either removed after that | yes (bloom, fold), once each; hiding an existing one with CSS or `hidden` does not count |
+| text added or changed inside a `role=alert`/`aria-live=assertive` region, or an alert added with text in it (alone or inside something added) | yes (`error`); emptying it is silent |
+| the same inside a polite region (`role=status`, `aria-live=polite`) | only with `data-sound-change` on the region |
+| the page's first render | never |
+
+- `data-sound-hover="NAME"`: plays NAME as a mouse pointer arrives on the element. Moving within the element, or
+  onto marked elements nested inside it, does not play again. Not on touch. Scrolling under a still mouse counts:
+  an element arriving under the pointer highlights and clicks, once each, turned down when they come fast.
+  Leaving the element, the root or the window and coming back counts as arriving again. Empty (or "true") means
+  `detent`.
+- `data-sound-press="NAME"`: plays NAME on click (mouse, touch, or Enter/Space on a focused button or link). If
+  marked elements are nested, the innermost one plays, and a marked wrapper wins over automatic mode inside it
+  (`<div data-sound-press="copy"><button>` plays copy). Empty means `click`.
+- `data-sound-change="NAME"`: put it on the input itself (or on an element around inputs). Plays NAME when the element's state changes: a `change` event from a checkbox,
+  radio, select or other input inside it, an `open` attribute toggling (`<details>`, `<dialog>`), or one of
+  `aria-pressed`, `aria-checked`, `aria-expanded`, `aria-selected` changing value. When the state turns off
+  (unchecked, "false", closed) it plays the softer, lower "off" version. A tab losing `aria-selected` is silent (the
+  tab gaining it already sounded). Empty means `toggle`. For disclosures use `lift`: its off version falls, so
+  it rises on open and falls on close.
+- `data-sound-note="N"`: optional, with any of the above. Scale degree for tuned sounds (see Notes and keys).
+- `data-sound-pitch="P"`: optional, with any of the above. Object size for untuned mechanical sounds: 1.3 is a
+  smaller part (higher), 0.8 a bigger one. These modifiers (and `-ring`, `-tone`, `-seconds`) also shape the
+  automatic sound of the element they are on: hover, click, state changes, slider ticks, drag pickup.
+- `data-sound-toggle`: put on a `<button type="button">` (so it never submits a form it sits in), with a label
+  that does not change ("sound"). Clicking it turns sound on and off; the library owns its `aria-pressed`, setting
+  it to "true"/"false" at init and on every change (style it with `[aria-pressed="true"]`; do not also set it from
+  framework state, read `isEnabled()` instead). Switches added later are marked as they arrive. If sound is on but has not started
+  yet (no gesture so far), the first click starts it instead of turning it off. If sound is off (`enabled: false`
+  or the visitor's stored choice), the click turns it on and starts audio in the same press. The switch itself
+  makes no sound.
+
+In JSX, a bare attribute is written as "true" (`<a data-sound-hover>` becomes `data-sound-hover="true"`); that is
+treated as empty, so it works. Writing the name (`data-sound-hover="detent"`) is clearer.
+
+## Functions
+
+```ts
+init(options?: {
+  enabled?: boolean;        // on for a visitor who has not chosen yet. Default true.
+  remember?: boolean;       // keep the visitor's on/off choice in localStorage (see Storage). Default true.
+  level?: number;           // master level 0..1. Default 1 (the sounds are already quiet).
+  key?: Key;                // the key for every tuned sound. Default 'C major'.
+  root?: Document | Element;// where attributes are watched. Default document.
+  allow?: () => boolean;    // asked before every sound; return false for silence (your own policy).
+  auto?: boolean;           // automatic mode (see above). Default true.
+  material?: Material;      // what the mechanical sounds are made of: 'plastic' | 'wood' | 'metal' | 'glass'. Default 'plastic'.
+  tuning?: { [sound: string]: PlayOptions };  // per-sound defaults; see "Tuning by ear". Leave out unless asked.
+  debug?: boolean;          // log every sound played or skipped, with what asked and why. Default false.
+}): void
+// Throws on a key or material it cannot read, so a typo shows at once rather than as silence.
+
+play(name: SoundName | string, options?: {
+  intensity?: number;  // 0..1, how hard: louder and brighter. Which sounds take which option: see "Options by sound".
+  pitch?: number;      // object size for untuned mechanical sounds. 1 is as designed.
+  note?: number;       // scale degree in the current key. Tuned sounds. Default 1.
+  chord?: string[];    // explicit chord for fold and bloom, note names low to high, e.g. ['A3','E4','G4','C5'].
+  level?: number;      // multiplies the sound's own level. Default 1; keep it at or under 1.
+  off?: boolean;       // the "turning off" version: softer and lower for mechanical sounds; for swells the
+                       // opposite move (lift falls, settle rises, bloom becomes the fold, fold the bloom).
+  ring?: number; tone?: number; seconds?: number; wet?: number;  // tuning by ear: see that section
+}): void
+// Silent (no error) when sound is off, before the first gesture, while the visitor is away (tab hidden, or
+// window unfocused with no pointer, scroll or key in it for 4 s), or when allow() says no. Unknown names log one console warning. Calls init() with defaults if it has not been called. Called from
+// inside your own click handler it works even as the page's very first gesture. Called later (after a fetch or
+// a timer) it works too, because the press that started the action already started audio.
+// Hover and press on the same element are two sounds per click (the pointer arrives, then presses).
+
+setEnabled(on: boolean): void   // what the switch does; remembered if remember is on
+isEnabled(): boolean            // the visitor's choice (true even before audio has started)
+setLevel(level: number): void   // master level 0..1
+setKey(key: Key): void          // for sounds played from now on
+setMaterial(material: Material): void  // for sounds played from now on; throws on an unknown material
+
+pad(options?: { note?: number; chord?: string[]; level?: number }): { setLevel(level: number): void; stop(): void }
+// A soft held chord (four notes, low) that slowly drifts. Very quiet at level 1, and capped whatever is asked.
+// Sounds while sound is on, the visitor is here and allow() says yes, and comes back by itself after each.
+// allow() is asked when one of those changes; after your own policy changes, call setEnabled(isEnabled()) to
+// re-check. Created before the first gesture, it starts with it. Its notes are fixed when made: setKey() does not
+// retune it. Each call is another pad (they stack); stop() ends one, destroy() ends all.
+
+define(name: string, recipe: Recipe, defaults?: { intensity?: number; tone?: number; size?: number; ring?: number }): void
+// `size` here is what `pitch` is on play() and attributes: object size, above 1 smaller and higher.
+// Adds a mechanical sound of your own (see Recipes). Throws if the name is a built-in one; defining a name
+// again replaces it. Custom sounds last for the page and are not listed in `sounds`.
+
+destroy(): void   // removes all listeners, stops all sound, closes the audio context
+
+// Pure helpers: no browser needed.
+renderSound(name, options?, { key? = 'C major', material? = 'plastic', sampleRate? = 48000, seed? = 1 }?): Float32Array
+  // mono samples, the dry sound alone (no master level, reverb, policy or repeat handling). Never above 1 in
+  // magnitude, whatever the options, recipe, material, seed or rate: a render that would be is scaled down whole
+  // (the built-in sounds at their defaults peak near 0.5 at most, in any material, so they are never touched). The same name,
+  // options, context and package version always give the same samples.
+keyNote(key: Key, degree: number, low? = 466.16): number      // Hz of a scale degree, tonic at or above `low` Hz
+keyChord(key: Key, degree: number, low? = 174.61, size? = 5): number[]  // the calm chord on a degree, Hz, low to high
+noteHz(name: string): number                                  // 'A4' -> 440
+sounds   // the palette: sounds[name] = { family, about, use, level, wet, render }. Read it for names and facts;
+         // to get samples, use renderSound() (render needs internal context).
+materials  // ['plastic', 'wood', 'metal', 'glass']
+```
+
+Storage: with `remember` on, the choice is kept under the localStorage key `"soundfeel"` as `"on"` or `"off"`, for
+the whole origin (sites sharing an origin share it). Any other stored value reads as off. Where storage is refused,
+the choice lasts for the visit. Other open tabs do not follow a change until they reload. `remember: false` neither
+reads nor clears it. A stored choice wins over `enabled`.
+
+| visitor | after init() | first press or key | the switch |
+| --- | --- | --- | --- |
+| new, `enabled: true` | on, silent until a gesture | starts audio | first click starts audio (does not turn it off), then toggles |
+| new, `enabled: false` | off | nothing | turns on and starts audio in the same click |
+| stored "on" / "off" | as stored | as for true / false | as above |
+| after a full page load | a new page: audio waits for a gesture on it again | | |
+
+Types exported: `InitOptions`, `PlayOptions`, `PadOptions`, `PadHandle`, `SoundName`, `Family`, `Key`, `Material`, `Recipe`,
+`Part`, `Mode`, `Noise`, `Feel`.
+
+## The sounds
+
+Levels are peaks at default settings (full scale is 1). Every sound was chosen by ear and is balanced against the
+others. Use the sound whose job fits (`send` for sending, `copy` for copying) rather than stretching another to a
+job it was not made for.
+
+Mechanical (the struck-object model; every hit varies slightly; options: intensity, pitch, level, off):
+- `detent`: a ratchet, a faint lift then a dry snap with a small body; 18 ms, peak 0.16. Use: THE hover sound, on
+  navigation links across the site (automatic mode uses it).
+- `notch`: a heavier detent, one step of a weighted dial; 25 ms, 0.36. Use: a step that lands (stepper, pager,
+  carousel step, slider settling).
+- `rocker`: a chunky switch, two clicks 13 ms apart, the second lower; 37 ms, 0.32. Use: turning a setting or
+  panel on and off; good with data-sound-change.
+- `tine`: one plucked tooth of a music box comb, tuned (uses note, not pitch); 420 ms, 0.11. Use: notes of a toy
+  keyboard, one note per item in a short sequence.
+- `click`: a tactile button pressed home, one crisp snap on a plastic body; 12 ms, 0.22. Use: a button
+  press: submit, add, confirm.
+- `tap`: a fingertip on a hard panel, soft and dull; 16 ms, 0.20. Use: light presses that should barely
+  register: tabs, chips, segmented controls.
+- `knock`: a knuckle on wood, a solid low thud; 38 ms, 0.29. Use: something solid arriving: a dropped item
+  landing, a drawer or panel closing.
+- `toggle`: a small lever switch, a faint scrape then a sprung metal snap; 24 ms, 0.26. Use: a checkbox or
+  switch changing state (the off version plays when unchecking).
+- `tick`: one step of a small, light dial, the quietest sound; 5 ms, 0.15. Use: a step of something
+  adjustable: a slider with few steps, a stepper, a progress step.
+- `copy`: a small clip snapping shut, two light snaps close together; 37 ms, 0.19. Use: copying to the
+  clipboard, saving a link, duplicating.
+- `pickup`: a piece lifted off a surface, a short scrape then a light tick; 20 ms, 0.18. Use: starting to
+  drag something (`knock` is the drop).
+- `dismiss`: a short soft swish falling away; 60 ms, 0.06. Use: brushing something aside: closing a toast,
+  removing a chip or a filter.
+- `send`: a short soft swish rising away; 60 ms, 0.06. Use: sending something off: a message, a form, a share.
+- `discard`: a quick swish down, then a soft knock as it lands in the bin; 80 ms, 0.22. Use: deleting:
+  moving to the bin, removing an item for good.
+
+Chimes (tuned single notes in a shared reverb; options: intensity, note, level, off):
+- `tinkle`: one small glassy note, a struck tine ringing half a second; 0.06. Use: something appearing or
+  completing; rising degrees for a sequence of events.
+- `bell`: a small tuned bell with a slow warble, rings over a second; 0.08. Use: something that deserves
+  attention but not alarm: a message, a reminder. Not for frequent events.
+
+Swells (the same every time; options: note, chord (fold, bloom), level, off):
+- `fold`: a chord played in reverse, swelling into its root, with a soft pluck at the start so a press is
+  answered at once; 240 ms, 0.105. Use: going to a section; give each section its own chord degree.
+- `bloom`: the same chord struck low to high in a quick run and left to ring; 300 ms, 0.095. Use: opening
+  something: an article, a detail view, a dialog. Its off version is the fold, for closing it.
+- `lift`: one soft tone sliding up an octave; 320 ms, 0.08. Use: forward or up: next item, expand, send.
+- `settle`: one soft tone sliding down an octave; 320 ms, 0.08. Use: back or down: previous, collapse, dismiss.
+
+Cues (short phrases built from the above; options: intensity, note (not error), level):
+- `success`: three tinkle notes rising through the chord, degrees 1, 3, 5; 0.09. Use: a task finished well:
+  saved, sent, completed.
+- `error`: two heavy detents, the second lower, like a locked handle; no pitch, so it never clashes with the
+  key; 0.22. Use: something refused: a failed submit, an action that is not allowed. Not on every keystroke.
+- `notify`: two bell notes rising a fourth, degrees 5 then 8; 0.07. Use: something arrived that the visitor
+  did not cause.
+
+Pad (see pad()): a soft held chord under everything, for an ambient section. Rarely right; never site-wide.
+
+### Options by sound
+
+`level` and `wet` apply to every sound. yes applies, blank is ignored.
+
+| sounds | intensity | pitch | note | chord | off | ring, tone | seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| mechanical (all but tine) | yes | yes | | | softer and lower | yes | |
+| `tine` | yes | | yes | | softer, same note | yes | |
+| `tinkle`, `bell` | yes | | yes | | softer | | |
+| `fold`, `bloom` | | | yes (chord degree) | yes | the other one | | yes |
+| `lift`, `settle` | | | yes | | the other direction | | yes |
+| `success` | yes | | yes (its first note; then 2 and 4 degrees up) | | softer | | |
+| `notify` | yes | | yes (the phrase is degrees note + 4, then note + 7) | | softer | | |
+| `error` | yes | | | | softer | | |
+
+## Materials
+
+`init({ material })` or `setMaterial()` changes what every mechanical sound is made of, including `error`. It
+changes the model, not the output: how long the resonances ring, how much faster the high ones die than the low
+ones, how far apart they are, how long the contact lasts, and how much rub is in it. The tuned body of each sound
+keeps its pitch, so `tine` stays in tune. Each material is trimmed to the default's average loudness.
+
+- `plastic` (default): the sounds as designed, sample for sample.
+- `wood`: short, dull and woody; rings about a quarter shorter, energy lower.
+- `metal`: rings about twice as long and stays bright; upper resonances spread further apart.
+- `glass`: rings long and is the brightest, with almost no rub.
+
+Chimes, swells and cues other than `error` do not change with the material: they are tuned notes whose timbre
+carries the key, and the material is about the objects being pressed. One material per site. All four were
+chosen by ear. Plastic suits most sites; use wood, metal or glass where the site's look calls for it (a
+woodworker's portfolio, a metal-and-glass product), and say so to the owner.
+
+## Notes and keys
+
+`key` is 'C major', 'A minor', 'F# minor', 'Bb major' (a note, then major or minor; just 'D' means D major), or a
+custom scale `{ tonic: 'D', scale: [0, 2, 4, 7, 9] }` (semitones above the tonic, rising from 0).
+
+Notes are always scale degrees, so they cannot be out of key: 1 is the tonic, 2 the next note of the scale, 0 the
+note just below the tonic. The octave above the tonic is degree (number of notes in the scale + 1): 8 in a major or
+minor key, 6 in a five-note scale. Fractional degrees are rounded. Each sound has its own register (chimes around
+the fifth octave, glides around the fourth); degree 1 is the first tonic in that register and higher degrees rise
+from it, so for single notes rising degrees always rise in pitch. Chords are different: each chord's root is
+placed in the chord register, so degree 8's chord is degree 1's, and a chord sequence moves within one octave.
+
+For fold, bloom and pad, `note` is the degree the chord is built on. Chords are voiced calm: the root low, the
+fifth above it (wide at the bottom), colour notes on top. Major-third chords are root-fifth-ninth-tenth-twelfth
+(C G D E G); minor-third chords are root-fifth-seventh-tenth-eleventh (A E G C D). In a major or minor key no two
+notes are a semitone apart, and the fifth is a perfect fifth except on the one diminished degree (7 in major, 2 in
+minor). A custom scale uses the same scale steps, without those guarantees: a scale with close steps gives close
+chords.
+
+Good habits: one key for the whole site. A chord per section (home on 1, then 4, 5, 6 or 2 for others). Runs of
+notes that only rise. Keep chimes and swells in the same key, which happens by itself unless you pass `chord`.
+
+## Tuning by ear (only when the site's owner asks)
+
+The defaults are the tested ones, balanced against each other by ear. Do not reach for these dials to make a site
+"better" on your own: you cannot hear the result. They exist for an owner who listens and wants, say, a smaller and
+drier hover sound. `ring`, `tone` and `pitch` are multipliers on the sound's own setting, so 1 (or leaving it out)
+changes nothing; `seconds` and `wet` are absolute values, replacing the sound's own (listed below).
+
+Options for `play()` (and the attributes `data-sound-ring`, `data-sound-tone`, `data-sound-seconds`; `wet` has no
+attribute):
+- `ring` (mechanical sounds, 0.3 to 3): how long it rings. 0.8 is drier, 1.3 rings on. The peak stays where it was.
+- `tone` (mechanical sounds, 0.3 to 3): how short the contact is. Above 1 is harder and brighter, below 1 softer
+  and duller. It brightens the snaps and clicks; the low thuds (tap, knock, discard) barely change.
+- `pitch` (already above): object size.
+- `seconds` (swells and glides, 0.1 to 2): the length. Defaults: fold 0.24, bloom 0.3, lift and settle 0.32.
+- `wet` (0 to 1): how much goes to the shared reverb. Defaults: tinkle and success 0.7, bell and notify 0.5,
+  everything else 0.
+
+Set them once for the whole site with `init({ tuning })`, one record of options per sound. They apply wherever
+that sound plays: attributes, automatic mode and `play()`. Options at the call or on the element win.
+
+```js
+init({
+  key: 'A minor',
+  tuning: {
+    detent: { pitch: 1.1, ring: 0.8 },   // the hover sound a little smaller and drier, everywhere
+    lift: { seconds: 0.4 },              // disclosures open a little slower
+    tinkle: { wet: 0.5 },                // a drier chime
+  },
+});
+```
+
+The demo page in the source repository (github.com/rohanz/soundfeel) has these dials on every sound and writes the `init({ tuning })` line for
+what you hear.
+
+## Recipes (for define)
+
+A mechanical sound is a strike on a small object: one or more contacts (parts), each a short smooth push that sets a
+few resonances ringing, plus an optional puff of filtered noise.
+
+```ts
+type Recipe = { about: string; level: number /* peak at full intensity, 0..1 */; tuned?: boolean; parts: Part[] };
+type Part = { at: number /* ms */; jitter?: number /* ms */; contactMs: number; g: number; modes: Mode[]; noise?: Noise };
+type Mode = { f: number /* Hz */; ms: number /* to -60 dB */; g: number; from?: number; glideMs?: number };
+type Noise = { f: number /* Hz */; q: number; attackMs: number; ms: number; g: number };
+```
+
+Physical rules of thumb: a shorter contact is a harder, brighter hit (0.2 ms is a hard snap, 1 ms a fingertip).
+Metal rings long and high; wood and plastic are damped fast. A low mode with `from: 1.2, glideMs: 4` (pitch
+falling as it starts) makes a thud sound solid. Two parts a few ms apart read as mechanical (a lift then a snap).
+`define()` checks a recipe: 1 to 16 parts, at most 16 modes each, every number finite (or it throws) and clamped
+to a generous range (`f` 20 to 20000 Hz, `ms` 0.1 to 5000, `contactMs` 0.02 to 20, `at` 0 to 1000 ms, `g` -4
+to 4, `level` 0 to 1). Every sound is cut at 1.2 s whatever the recipe says. A recipe is scaled to its `level`
+by at most 8 times: one whose modes nearly cancel at the reference hit plays quieter than its `level`, not
+thousands of times louder. A recipe's `level` is its peak at full intensity (the built-in recipes use 0.4 to 0.5); the peaks listed under
+"The sounds" are lower because each plays softer than full intensity by default. `tuned: true` makes the first mode's frequency the note,
+played at the scale degree in `note`, without the per-hit pitch drift.
+
+## How to use it well
+
+- Sound for things that happen, not for continuous movement: no soundtrack for scrolling, dragging, resizing,
+  typing or page load, and no sound on a timer of its own. Discrete moments are fine: a link arriving under the
+  pointer (also as the page scrolls), an outcome arriving after a request.
+- Fewer is better. Automatic mode is the starting point; most of the remaining work is taking sound away with
+  `data-sound-off` (a busy toolbar, a long list of controls). Add only if the owner asks.
+- One hover sound for the whole site (`detent`). For small links use `data-sound-pitch="1.3"`, not another sound.
+- Don't mark a container and the interactive things inside it with the same kind of attribute. In a card with a
+  title link and small tag links, mark the title link only.
+- One sound per action, with one deliberate exception: on client-side navigation, a nav link's hover click (you
+  arrive) and its fold (you go) are two moments, not two sounds for one. A link to the page you are already on
+  still plays its fold, a quiet chord with nothing moving; leave the press attribute off the current page's link
+  if the framework lets you tell which it is.
+  Don't put both data-sound-press and data-sound-change on the same control. No hover sound on buttons.
+  Outcomes, by when they arrive (300 ms is a rule of thumb for "feels immediate", not something the library
+  measures):
+  - at once, in the click handler (`play('copy')` before any `await`): replaces the automatic click by itself;
+  - soon, from a promise that usually settles within about 300 ms (a clipboard write, a local save): put
+    `data-sound-off` on the button so only the outcome sounds;
+  - later (a network request): keep the click, then the outcome: the click answers the press, the outcome the
+    result.
+- Leave levels at their defaults. They are quiet on purpose. If anything is too loud, lower `level` in init().
+- Always provide a visible switch with `data-sound-toggle`, reachable on every page. Ask the owner whether sound
+  starts on or off (`enabled`).
+- On a site where links load a new page (no client-side router), a press sound on a link is cut off as the page
+  unloads. Use hover sounds on those links. Swells (fold, bloom, lift, settle) need client-side navigation, or use
+  them on in-page buttons.
+- Long sounds (bell, notify, tine) only for rare events.
+- `prefers-reduced-motion` is not a mute. If the owner wants it to silence sound, pass
+  `allow: () => !matchMedia('(prefers-reduced-motion: reduce)').matches`.
+- Touch screens have no hover, so phone visitors hear only press and change sounds. If the owner wants no sound on
+  touch devices: `allow: () => !matchMedia('(hover: none)').matches`.
+
+## Example: a plain HTML site
+
+```html
+<!doctype html>
+<html>
+  <head>
+    <style>
+      [data-sound-toggle] { font: inherit; border: 1px solid; border-radius: 999px; background: none; padding: 2px 10px; }
+      [data-sound-toggle][aria-pressed="true"] { background: black; color: white; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav>                              <!-- automatic: each link clicks on hover -->
+        <a href="/">home</a>
+        <a href="/work.html">work</a>
+        <a href="/about.html">about</a>
+      </nav>
+      <button type="button" data-sound-toggle>sound</button>
+    </header>
+
+    <form id="contact">
+      <input name="email" type="email" required>  <!-- automatic: this field plays error when an empty submit is refused -->
+      <label><input type="checkbox" name="news"> send me news</label>  <!-- automatic: toggle -->
+      <button>send</button> <!-- clicks on press; the outcome follows when the request returns -->
+    </form>
+
+    <div class="tag-cloud" data-sound-off>…dozens of filter checkboxes, silenced…</div>
+
+    <script type="module">
+      import { init, play } from '/js/soundfeel.min.js';
+      init({ key: 'D major', enabled: false }); // off until the visitor turns it on; a remembered choice overrides it
+
+      document.querySelector('#contact').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const ok = await fetch('/api/contact', { method: 'POST', body: new FormData(e.target) }).then((r) => r.ok, () => false);
+        play(ok ? 'success' : 'error');
+      });
+    </script>
+  </body>
+</html>
+```
+
+## Example: React
+
+```tsx
+// app root: start once in the browser, clean up on unmount
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { init, destroy, play } from 'soundfeel';
+import { save, url } from './app'; // your own: save() returns a promise, url is the page's link
+
+export function App() {
+  useEffect(() => {
+    init({ key: 'A minor', enabled: true }); // on for new visitors; a remembered choice overrides it
+    return destroy;
+  }, []);
+
+  return (
+    <>
+      <button type="button" data-sound-toggle>sound</button>
+      <nav>
+        {/* Own attributes replace the automatic hover, so the hover is written out too. */}
+        <Link to="/" data-sound-hover="detent" data-sound-press="fold" data-sound-note="1">home</Link>
+        <Link to="/work" data-sound-hover="detent" data-sound-press="fold" data-sound-note="4">work</Link>
+      </nav>
+      <Switch />
+      {/* Copy at once: the handler's play() replaces the click. The write itself settles moments later. */}
+      <button onClick={() => { play('copy'); void navigator.clipboard.writeText(url); }}>copy link</button>
+      {/* A request: the click answers the press, the outcome the result. */}
+      <button onClick={() => save().then(() => play('success'), () => play('error'))}>save</button>
+    </>
+  );
+}
+
+// A custom switch: automatic mode hears aria-checked change and plays toggle, no attribute or handler needed.
+function Switch() {
+  const [on, setOn] = useState(false);
+  return <button role="switch" aria-checked={on} onClick={() => setOn(!on)}>dark mode</button>;
+}
+```
+
+With client-side routing the fold plays through the page change. In Next.js, put the effect in a client component
+in the root layout (`'use client'`); importing on the server is safe.
+
+## Example: Astro
+
+```astro
+---
+// src/layouts/Base.astro
+import { ClientRouter } from 'astro:transitions';
+---
+<html>
+  <head><ClientRouter /></head>
+  <body>
+    <button type="button" data-sound-toggle transition:persist>sound</button>
+    <nav>
+      <a href="/" data-sound-hover data-sound-press="fold" data-sound-note="1">home</a>
+      <a href="/blog" data-sound-hover data-sound-press="fold" data-sound-note="6">blog</a>
+    </nav>
+    <slot />
+    <script>
+      import { init } from 'soundfeel';
+      init({ key: 'F major', enabled: false }); // off for new visitors; a remembered choice overrides it
+    </script>
+  </body>
+</html>
+```
+
+Astro runs a component's script once per full page load. With `<ClientRouter />` (above) the page swaps without
+reloading: the one instance and its listeners stay, the new page's elements are picked up as they arrive (a
+switch in the new markup is marked at once), and the fold plays through the swap. Without the router, links load
+a new page and the fold is cut off: drop `data-sound-press` and keep hover only.
+
+## Troubleshooting
+
+- First, `init({ debug: true })`: the console then names every sound as it plays or is skipped, what asked for
+  it, and why it was skipped (sound off, no gesture yet, visitor away, `allow()` false, same sound a moment ago,
+  replaced by another sound for the same action, silenced by `data-sound-off` or disabled). Nothing logged at all
+  means nothing asked: the element is outside `root`, automatic mode does not cover it (or `auto: false`), or the
+  module did not load.
+- Nothing plays: the page must be served over http(s) for the module script to load; sound starts only after the
+  first press or key on each page load; check `isEnabled()` (a stored "off" choice wins over `enabled`); check
+  the console for "Unknown sound" and other `[soundfeel]` warnings. A browser without Web Audio stays silent.
+- Too loud or too much: lower `level` in init(), and take sounds away with `data-sound-off` before adding any.
+- Everything off, in one place: `init({ allow: () => false })`. Removing the `init()` call is not enough when the
+  site's own code calls `play()` or `pad()`: those start the library themselves.
+- Something sounds that should not (or not as you meant): automatic mode is deciding it. Look it up in the
+  automatic-mode table; `data-sound-off` silences it, an attribute of your own replaces it.
+- A link you expected to click on hover is silent: automatic mode only sounds navigation links and heading links.
+  Add `data-sound-hover` to it.
+- Out of tune: all tuned sounds follow `key`; only `chord` can leave it.

@@ -1,0 +1,6 @@
+[
+  { "id": "stool", "title": "Three-leg stool", "material": "ash", "year": 2025 },
+  { "id": "lamp", "title": "Hinge lamp", "material": "brass", "year": 2025 },
+  { "id": "cellar", "title": "Salt cellar", "material": "walnut", "year": 2024 },
+  { "id": "bench", "title": "Garden bench", "material": "oak", "year": 2023 }
+]

@@ -1,0 +1,68 @@
+<!doctype html>
+<!-- Ordinary markup for the automatic-mode tests: no data-sound attributes except where a test overrides. -->
+<html>
+  <head><meta charset="utf-8"><title>auto fixture</title>
+  <style>body{font:16px sans-serif} a,button,label,select,input,details,p,h2{display:block;margin:6px}</style></head>
+  <body>
+    <header>
+      <a href="#home" id="logo">Logo</a>
+      <nav><a href="#a" id="nav-a">A</a><a href="#b" id="nav-b">B</a><a href="#s" id="nav-small" data-sound-pitch="1.4">small</a></nav>
+      <button data-sound-toggle>sound</button>
+    </header>
+    <main id="main">
+      <article>
+        <header><a href="#author" id="byline">by someone</a></header>
+        <h2><a href="#post" id="title">A post</a></h2>
+        <p>Text with <a href="#x" id="prose">a link</a> and <a href="#y" id="prose-explicit" data-sound-hover="tick">a marked one</a>.</p>
+      </article>
+      <button id="save">Save</button>
+      <button id="like" aria-pressed="false">Like</button>
+      <button id="menu" aria-expanded="false">Menu</button>
+      <button id="switch" role="switch" aria-checked="false">Switch</button>
+      <div role="tablist"><button role="tab" id="tab1" aria-selected="true">One</button><button role="tab" id="tab2" aria-selected="false">Two</button></div>
+      <label><input type="checkbox" id="check"> check</label>
+      <label><input type="radio" name="r" id="radio"> radio</label>
+      <select id="select"><option>a</option><option>b</option></select>
+      <input type="text" id="text">
+      <input type="range" id="coarse" min="0" max="10" value="0">
+      <input type="range" id="fine" value="0">
+      <details id="details"><summary id="summary">More</summary>Inside.</details>
+      <details id="details-long" data-sound-change="lift" data-sound-seconds="0.6"><summary id="summary-long">Long</summary>Inside.</details>
+      <button id="open-dialog">Open dialog</button>
+      <button id="open-modal">Open modal</button>
+      <dialog id="dialog"><form method="dialog"><button id="close-dialog">Close</button></form></dialog>
+      <form id="form"><input required id="required"><button id="submit">Send</button></form>
+      <div role="alert" id="alert"></div>
+      <div role="status" id="status"></div>
+      <button id="override" data-sound-press="discard">Override</button>
+      <button id="copy">Copy</button>
+      <button id="disabled" disabled>Disabled</button>
+      <div data-sound-off><button id="quiet-button">Quiet</button><nav><a href="#q" id="quiet-link">quiet link</a></nav></div>
+    </main>
+    <footer><a href="#f" id="footer-link">footer link</a></footer>
+    <script type="module">
+      import * as soundfeel from '/dist/index.js';
+      window.soundfeel = soundfeel;
+      // The page's own behaviour, as an ordinary site would have it.
+      const flip = (el, attr) => el.setAttribute(attr, String(el.getAttribute(attr) !== 'true'));
+      document.querySelector('#like').onclick = (e) => flip(e.currentTarget, 'aria-pressed');
+      document.querySelector('#menu').onclick = (e) => flip(e.currentTarget, 'aria-expanded');
+      document.querySelector('#switch').onclick = (e) => flip(e.currentTarget, 'aria-checked');
+      for (const tab of document.querySelectorAll('[role=tab]')) tab.onclick = () => {
+        for (const t of document.querySelectorAll('[role=tab]')) t.setAttribute('aria-selected', String(t === tab));
+      };
+      // A modal as frameworks make them: added to the page while open, removed when closed.
+      document.querySelector('#open-modal').onclick = () => {
+        const modal = document.createElement('div');
+        modal.setAttribute('role', 'dialog');
+        modal.innerHTML = '<p>Modal</p><button id="close-modal">close</button>';
+        modal.querySelector('button').onclick = () => modal.remove();
+        document.body.append(modal);
+      };
+      document.querySelector('#open-dialog').onclick = () => document.querySelector('#dialog').showModal();
+      document.querySelector('#copy').onclick = () => soundfeel.play('copy');
+      soundfeel.init();
+      document.body.dataset.ready = '';
+    </script>
+  </body>
+</html>

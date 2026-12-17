@@ -1,0 +1,654 @@
+// The browser side: the public functions an app calls (init, play, ...), the
+// HTML attributes, and the browser behaviour that is easy to get wrong:
+//
+// - Audio may only start from a user gesture. The AudioContext is made inside
+//   the first press or key (never before, so the browser has nothing to warn
+//   about), and until then every sound is silently skipped.
+// - On/off is the visitor's choice, kept in localStorage when allowed.
+// - A tab or window the visitor has left goes quiet (see `away`).
+// - Fast repeats of one sound keep a steady loudness (rapidGain).
+// - Listeners are delegated from one root, so elements added later (client-side
+//   page swaps, lists that grow) sound without any extra call.
+// - Automatic mode (auto.ts) sounds ordinary controls by what they are. An
+//   element with its own data-sound-* attribute is wired only by those, and
+//   data-sound-off silences automatic sound in a region. Every handler does a
+//   few closest()/matches() calls on the one element involved, so the cost does
+//   not grow with the size of the page.
+//
+// Nothing runs at import: every browser global is touched only inside these
+// functions, so importing during server rendering is safe.
+import { changeChoice, DIALOG, hovers, inputChoice, LIVE, PRESS, pressClicks, stateChoice, URGENT, type Choice } from './auto';
+import { createEngine, type Engine, type PadVoice } from './engine';
+import { checkMaterial, type Material } from './materials';
+import { chordIn, noteHz, parseKey, type Key, type Scale } from './music';
+import { checkChord, checkOptions, finite, OPTION_RANGES } from './limits';
+import { lookup, PAD_LOW, sounds, type PlayOptions, type SoundName } from './sounds';
+import { rapidGain } from './strike';
+
+export type InitOptions = {
+  /** Whether sound is on for a visitor who has not chosen yet. Default true. */
+  enabled?: boolean;
+  /** Keep the visitor's on/off choice in localStorage. Default true. */
+  remember?: boolean;
+  /** Master level, 0 to 1. Default 1 (the sounds are already quiet). */
+  level?: number;
+  /** The key every tuned sound plays in. Default 'C major'. */
+  key?: Key;
+  /** Where the data-sound-* attributes are watched. Default the whole document. */
+  root?: Document | Element;
+  /** Asked before every sound; return false to stay silent (your own policy, e.g. reduced motion). */
+  allow?: () => boolean;
+  /** Sound ordinary links, buttons and controls by what they are, with no markup. Default true. */
+  auto?: boolean;
+  /** What the mechanical sounds are made of. Default 'plastic' (the sounds as designed). */
+  material?: Material;
+  /**
+   * Tuning by ear: default options per sound, used wherever that sound plays (attributes, automatic mode, play()),
+   * e.g. `{ detent: { pitch: 1.1, ring: 0.8 } }` for a smaller, drier hover sound site-wide. Options given at
+   * the call win. Leave it out unless the site's owner has asked: the defaults are the tested ones.
+   */
+  tuning?: Partial<Record<SoundName | (string & {}), PlayOptions>>;
+  /**
+   * Logs every sound to the console as it plays or is skipped: its name, what asked for it (an element, or play()),
+   * and why it was skipped. For checking a setup; leave it off in production. Default false.
+   */
+  debug?: boolean;
+};
+
+const STORE = 'soundfeel'; // the localStorage key for the visitor's choice
+const IDLE_MS = 4000;
+const PAD_LEVEL = 0.019; // a pad at level 1: very quiet, it sits under everything
+// The attributes whose change makes a data-sound-change element sound, besides a form control's change event.
+const STATES = ['aria-pressed', 'aria-checked', 'aria-expanded', 'aria-selected', 'open'];
+// What an empty attribute plays: data-sound-hover="" is the same as data-sound-hover="detent".
+const DEFAULTS = { hover: 'detent', press: 'click', change: 'toggle' };
+// The library's own attributes: an element with any of them is left to them (the sound switch makes no sound).
+const EXPLICIT = '[data-sound-hover], [data-sound-press], [data-sound-change], [data-sound-toggle]';
+// Sounds that answer an action closer together than this are one answer: only the first plays.
+const ONE_ANSWER_MS = 60;
+// How many unknown sound names are warned about, once each, before the rest are left unsaid.
+const WARNED_NAMES = 32;
+// How long an automatic click waits for the press's own answer (see the click handler).
+const PRESS_WAIT_MS = 10;
+
+type Pad = { notes: number[]; level: number; voice?: PadVoice };
+
+type State = {
+  enabled: boolean;
+  remember: boolean;
+  level: number;
+  key: Scale;
+  root: Document | Element;
+  allow: () => boolean;
+  auto: boolean;
+  debug: boolean;
+  tuning: Map<string, PlayOptions>; // a Map, so a sound name like "__proto__" or "constructor" is only a name
+  material: Material;
+  answeredAt: number; // when an automatic state, open/close or outcome sound last played (for ONE_ANSWER_MS)
+  playedAt: number; // when play() was last asked for any sound (for the automatic click, see the click handler)
+  opened: WeakSet<Element>; // dialogs that bloomed as they were added, so they fold as they go
+  ctx?: AudioContext;
+  engine?: Engine;
+  listeners: AbortController;
+  unlock: AbortController; // ends the wait for a first gesture
+  observer: MutationObserver;
+  pads: Set<Pad>;
+  last: Map<string, number>; // when each sound last played, for rapidGain
+  warned: Set<string>;
+  active: number; // when the pointer last moved, or the page was scrolled or typed in
+  over: Element | null; // the hover element the pointer is in
+  wasAway: boolean;
+  idle?: ReturnType<typeof setTimeout>;
+};
+
+let s: State | undefined;
+let plays = 0;
+
+// The debug log (init({ debug: true })). `from` is the element that asked, or undefined for the page's own play().
+function trace(st: State, name: string, from: Element | undefined, skipped?: string) {
+  if (!st.debug) return;
+  const by = from ? `<${from.localName}${from.id ? `#${from.id}` : ''}> "${(from.textContent ?? '').trim().slice(0, 24)}"` : 'play()';
+  console.info(`[soundfeel] ${skipped ? 'skipped' : 'played'} ${name}, from ${by}${skipped ? `: ${skipped}` : ''}`);
+}
+
+const read = () => {
+  try {
+    return localStorage.getItem(STORE);
+  } catch {
+    return null; // storage can be refused (some privacy settings throw): the choice then lasts for the visit
+  }
+};
+const write = (on: boolean) => {
+  try {
+    localStorage.setItem(STORE, on ? 'on' : 'off');
+  } catch {
+    /* not kept */
+  }
+};
+
+// True inside a press or key the browser counts as a gesture. Where the browser cannot say, assume so.
+const activated = () => navigator.userActivation?.isActive ?? true;
+
+// Is the visitor away? A hidden tab always is. A window that has lost focus is only away once nothing has
+// moved in it for a few seconds: on a Mac you can scroll and point at a window without focusing it, and
+// treating that as away left the page silent until a click.
+const away = (st: State) => document.hidden || (!document.hasFocus() && performance.now() - st.active > IDLE_MS);
+const audible = (st: State) => st.enabled && !away(st);
+
+// Called whenever sound may have become available or unavailable.
+function changed() {
+  if (!s) return;
+  s.wasAway = away(s);
+  const now = audible(s);
+  if (s.engine) s.engine.setAudible(now);
+  // Pads follow allow() too: asked here, so a page whose policy changed calls setEnabled(isEnabled()) to re-check.
+  const padsOn = now && s.allow();
+  for (const p of s.pads) {
+    if (padsOn && s.engine && !p.voice) p.voice = s.engine.startPad(p.notes, p.level);
+    else if (!padsOn && p.voice) {
+      p.voice.stop();
+      p.voice = undefined;
+    }
+  }
+}
+
+// Without focus, presence is re-checked a little after the last activity (one timer at a time, not one per move).
+function watchIdle() {
+  const st = s;
+  if (!st || st.idle) return;
+  st.idle = setTimeout(() => {
+    st.idle = undefined;
+    if (away(st) !== st.wasAway) changed();
+    if (!document.hasFocus() && !st.wasAway) watchIdle();
+  }, Math.max(0, IDLE_MS - (performance.now() - st.active)) + 50);
+}
+
+// Makes and starts the AudioContext. Only does anything inside a gesture, and only while sound is on.
+function unlock() {
+  const st = s;
+  if (!st || !st.enabled) return; // off: nothing to start, and no audio work at all
+  if (!st.ctx) {
+    // No Web Audio (an old or stripped-down browser): stay silent rather than throw in every gesture.
+    if (!activated() || typeof AudioContext === 'undefined') return;
+    st.ctx = new AudioContext();
+    st.engine = createEngine(st.ctx, st.level);
+  }
+  const ctx = st.ctx;
+  // Asked for here, still inside the gesture, in case the browser made the context suspended. Later resumes
+  // (after a mute or a visit elsewhere) need no gesture once this one has been allowed.
+  if (ctx.state === 'running') st.unlock.abort();
+  else void ctx.resume().then(() => ctx.state === 'running' && st.unlock.abort(), () => {});
+  changed();
+}
+
+// The outermost hover element around `el`, inside the root: moving within a hover element, or onto marked
+// elements nested inside it, does not sound again.
+function outermostHover(st: State, el: Element): Element | null {
+  const inRoot = (at: Element | null) => !!at && st.root.contains(at);
+  let found: Element | null = null;
+  for (let at: Element | null = el; inRoot(at); at = at!.parentElement) {
+    if (at!.hasAttribute('data-sound-hover') || (st.auto && hovers(at!, inRoot))) found = at;
+  }
+  return found;
+}
+
+// The closest element matching `selector` around `el`, inside the root init() was given (the root itself counts):
+// the library answers only for what it was given, never for the page around it.
+function near(el: Element, selector: string): Element | null {
+  const at = el.closest(selector);
+  return at && s?.root.contains(at) ? at : null;
+}
+
+// The element's own modifiers (data-sound-note, -pitch, -ring, -tone, -seconds). They apply to automatic sounds as
+// well, so data-sound-pitch="1.3" makes an automatic link's hover smaller without taking it out of automatic mode.
+function modifiers(el: Element): PlayOptions {
+  const number = (name: string) => {
+    const v = el.getAttribute(`data-sound-${name}`);
+    // An attribute that is not a finite number is ignored (so the sound plays as it would without it).
+    return v === null || v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v);
+  };
+  return { note: number('note'), pitch: number('pitch'), ring: number('ring'), tone: number('tone'), seconds: number('seconds') };
+}
+
+function playFrom(el: Element, kind: keyof typeof DEFAULTS, off = false) {
+  // Empty means the default for this kind; so does "true", which is what JSX writes for a bare attribute.
+  const value = el.getAttribute(`data-sound-${kind}`)?.trim();
+  const name = !value || value === 'true' ? DEFAULTS[kind] : value;
+  playAs(name, { ...modifiers(el), off }, el);
+}
+
+// Whether automatic mode may sound `el`: it is on, the element has no attributes of its own, nothing around it
+// says data-sound-off, and it is not disabled.
+// With `name`, a refusal by data-sound-off or disabling is logged in debug mode (the element would otherwise sound).
+// data-sound-off is looked for above the root too: a silence the page put around the root still holds.
+function isAuto(st: State, el: Element, name?: string): boolean {
+  if (!st.auto || el.matches(EXPLICIT)) return false;
+  const refused = el.closest('[data-sound-off]') ? 'silenced by data-sound-off' : el.matches(':disabled, [aria-disabled=true]') ? 'disabled' : '';
+  if (refused && name) trace(st, name, el, refused);
+  return !refused;
+}
+
+// Plays the sound a state change, an opening or an announcement on `el` calls for: its own data-sound-change if it
+// has one, otherwise the automatic `choice`. Either counts as the answer to the press that caused it (see the
+// click handler).
+function answer(el: Element, choice: Choice | null, off = false) {
+  if (!s) return;
+  if (!el.hasAttribute('data-sound-change')) return autoAnswer(el, choice);
+  s.answeredAt = performance.now();
+  playFrom(el, 'change', off);
+}
+
+// The automatic answer alone. A second one within ONE_ANSWER_MS is the same action heard twice (a menu button
+// expanding as its menu dialog appears), so it is skipped.
+function autoAnswer(el: Element, choice: Choice | null) {
+  const st = s;
+  if (!st || !choice || !isAuto(st, el, choice.name)) return;
+  const now = performance.now();
+  if (now - st.answeredAt < ONE_ANSWER_MS) return trace(st, choice.name, el, `another sound answered the same action under ${ONE_ANSWER_MS} ms ago`);
+  st.answeredAt = now;
+  playAs(choice.name, { ...modifiers(el), ...choice.options }, el);
+}
+
+// Everything the page changed since last time (attributes, added and removed elements, text), in one batch.
+function observed(records: MutationRecord[]) {
+  const st = s;
+  if (!st) return;
+  const announced = new Set<Element>();
+  const arrivedOpen = new Set<Element>(); // dialogs that bloomed as they were added in this batch
+  for (const r of records) {
+    if (r.type === 'attributes') {
+      const el = r.target as Element;
+      const now = el.getAttribute(r.attributeName!);
+      if (now === r.oldValue) continue;
+      const on = r.attributeName === 'open' ? now !== null : now === 'true';
+      if (r.attributeName === 'open' && el.localName === 'dialog') {
+        if (arrivedOpen.has(el)) continue; // added and opened in one batch: its arrival already bloomed
+        // Remembered while open, so removing it open folds; closing first folds here and is forgotten.
+        if (on && couldSound(el)) st.opened.add(el);
+        else if (!on) st.opened.delete(el); // the fold plays below as before (data-sound-off still silences it)
+      }
+      // A tab losing its selection is the other half of another one gaining it: one sound, not two.
+      if (el.hasAttribute('data-sound-change')) {
+        if (on || r.attributeName !== 'aria-selected') answer(el, null, !on);
+      } else autoAnswer(el, stateChoice(el, r.attributeName!, on));
+      continue;
+    }
+    // Text changing inside a live region is an announcement.
+    const at = r.target instanceof Element ? r.target : r.target.parentElement;
+    const region = at && near(at, LIVE);
+    if (region) announced.add(region);
+    if (r.type !== 'childList') continue;
+    // Only what was added is looked at, never the whole root again: a page that adds many elements pays per element.
+    for (const node of r.addedNodes) {
+      if (!(node instanceof Element)) continue;
+      reflect(node); // a sound switch may have arrived with a page swap
+      // A live region added with its text already in, alone or inside something added with it, is announced as it
+      // arrives: an alert always, a polite region when it carries data-sound-change (see `announced` below).
+      for (const region of within(node, LIVE)) if (region.matches(URGENT) || region.hasAttribute('data-sound-change')) announced.add(region);
+      // Dialogs that arrive open: a role=dialog added visible, or a <dialog> added with its open attribute.
+      for (const dialog of within(node, ARRIVING_OPEN)) {
+        if (dialog.checkVisibility?.() === false) continue; // added but hidden: not opened yet
+        arrivedOpen.add(dialog);
+        // A dialog that is silenced where it opens stays silent when it closes: it is only remembered as opened if
+        // its opening could sound.
+        if (!couldSound(dialog)) continue;
+        st.opened.add(dialog);
+        answer(dialog, { name: 'bloom' });
+      }
+    }
+    for (const node of r.removedNodes) {
+      if (!(node instanceof Element)) continue;
+      if (st.over && node.contains(st.over)) st.over = null; // gone from under the pointer: arriving again sounds
+      // Silenced where it was: the place it was removed from (r.target, its former parent) may have gained
+      // data-sound-off while it was open, and a removed element has lost that ancestry.
+      const wasSilenced = r.target instanceof Element && r.target.closest('[data-sound-off]') !== null;
+      for (const dialog of within(node, LEAVING)) {
+        // The marker is used up here: the same element added again later is judged afresh.
+        if (!st.opened.delete(dialog)) continue;
+        if (wasSilenced && !dialog.hasAttribute('data-sound-change')) continue; // explicit attributes still win
+        answer(dialog, { name: 'bloom', options: { off: true } }, true); // the fold
+      }
+    }
+  }
+  for (const region of announced) {
+    if (!region.textContent?.trim()) continue; // emptied, not announced
+    answer(region, region.matches(URGENT) ? { name: 'error' } : null);
+  }
+}
+
+// What can arrive already open, and what can leave while open (a <dialog> opened by its attribute included).
+const ARRIVING_OPEN = `${DIALOG}, dialog[open]`;
+const LEAVING = `${DIALOG}, dialog`;
+// Whether a dialog opening where it is could sound: its own attribute wins over a data-sound-off around it.
+const couldSound = (dialog: Element) => dialog.hasAttribute('data-sound-change') || !dialog.closest('[data-sound-off]');
+
+// `node` itself and everything inside it that matches `selector`.
+const within = (node: Element, selector: string) => [...(node.matches(selector) ? [node] : []), ...node.querySelectorAll(selector)];
+
+// Marks every sound switch in `scope` (the root itself included) with the current state, so it reads "pressed" to a
+// screen reader and CSS can style it.
+function reflect(scope: Element | Document | undefined = s?.root) {
+  if (!s || !scope) return;
+  const switches = scope instanceof Element ? within(scope, '[data-sound-toggle]') : scope.querySelectorAll('[data-sound-toggle]');
+  for (const el of switches) el.setAttribute('aria-pressed', String(s.enabled));
+}
+
+/**
+ * Starts the library: reads the visitor's stored choice, wires the
+ * data-sound-* attributes under `root`, and waits for the first press or key
+ * to start audio. Call it once, in the browser. Calling it again starts over
+ * with the new options. On the server it does nothing.
+ */
+export function init(options: InitOptions = {}): void {
+  if (typeof window === 'undefined') return;
+  destroy();
+  const remember = options.remember ?? true;
+  const stored = remember ? read() : null;
+  const st: State = {
+    enabled: stored === null ? (options.enabled ?? true) : stored === 'on',
+    remember,
+    level: finite('level', options.level ?? 1, [0, 1]),
+    key: parseKey(options.key ?? 'C major'),
+    root: options.root ?? document,
+    allow: options.allow ?? (() => true),
+    auto: options.auto ?? true,
+    debug: options.debug ?? false,
+    tuning: checkTuning(options.tuning ?? {}),
+    material: checkMaterial(options.material ?? 'plastic'),
+    answeredAt: -1e9,
+    playedAt: -1e9,
+    opened: new WeakSet(),
+    listeners: new AbortController(),
+    unlock: new AbortController(),
+    observer: new MutationObserver(observed),
+    pads: new Set(),
+    last: new Map(),
+    warned: new Set(),
+    active: -1e9,
+    over: null,
+    wasAway: false,
+  };
+  s = st;
+  st.wasAway = away(st);
+  const signal = st.listeners.signal;
+
+  // ---- presence ----
+  document.addEventListener('visibilitychange', changed, { signal });
+  window.addEventListener('focus', changed, { signal });
+  window.addEventListener(
+    'blur',
+    () => {
+      if (away(st) !== st.wasAway) changed();
+      watchIdle();
+    },
+    { signal },
+  );
+  for (const type of ['pointermove', 'wheel', 'scroll', 'keydown']) {
+    window.addEventListener(
+      type,
+      () => {
+        st.active = performance.now();
+        if (st.wasAway && !document.hidden) changed(); // back, by moving in the window
+        if (!document.hasFocus()) watchIdle();
+      },
+      { passive: true, signal },
+    );
+  }
+
+  // ---- the first gesture ----
+  // 'click' and 'touchend' are here because on a touch screen a touch only counts once it ends.
+  const onGesture = (e: Event) => {
+    // A press on a sound switch: its own handler starts the sound (below). Were this to start it first,
+    // that handler could not tell the press that woke the sound from one meant to switch it off.
+    if (e.target instanceof Element && near(e.target, '[data-sound-toggle]')) return;
+    unlock();
+  };
+  for (const type of ['pointerdown', 'touchend', 'click', 'keydown']) {
+    window.addEventListener(type, onGesture, { capture: true, signal: st.unlock.signal });
+  }
+
+  // ---- the attributes ----
+  const root = st.root;
+  root.addEventListener(
+    'pointerover',
+    (e) => {
+      const event = e as PointerEvent;
+      const el = event.target instanceof Element ? outermostHover(st, event.target) : null;
+      // Mouse only: a touch has no hover, and touch scrolling sends no pointerover. Scrolling under a still mouse
+      // counts: the browser reports the pointer over each new element as the page moves (at its own pace, not per
+      // pixel), the element highlights, and the click follows the highlight. Once per element, and a fast run of
+      // them is turned down by rapidGain like any other.
+      if (el && el !== st.over && event.pointerType === 'mouse') {
+        if (el.hasAttribute('data-sound-hover')) playFrom(el, 'hover');
+        else if (isAuto(st, el, DEFAULTS.hover)) playAs(DEFAULTS.hover, modifiers(el), el);
+      }
+      st.over = el;
+    },
+    { signal },
+  );
+  // Leaving the root (or the window) forgets the hover element, so coming straight back to it sounds again.
+  root.addEventListener(
+    'pointerout',
+    (e) => {
+      const to = (e as PointerEvent).relatedTarget;
+      if (!(to instanceof Node) || !root.contains(to)) st.over = null;
+    },
+    { signal },
+  );
+  root.addEventListener(
+    'click',
+    (e) => {
+      if (!(e.target instanceof Element)) return;
+      const toggle = near(e.target, '[data-sound-toggle]');
+      if (toggle) {
+        // Sound is on but has not started yet (browsers wait for a first press, and this is it): start it and
+        // leave it on. Otherwise pressing a silent "sound on" switch would turn it off.
+        if (st.enabled && st.ctx?.state !== 'running') unlock();
+        else setEnabled(!st.enabled);
+        return;
+      }
+      // The closest data-sound-press wins, even around an element automatic mode would click for: a wrapper that
+      // says what its contents play is obeyed.
+      const explicit = near(e.target, '[data-sound-press]');
+      const el = explicit ?? (st.auto ? near(e.target, PRESS) : null);
+      if (!el) return;
+      if (explicit) playFrom(el, 'press');
+      else if (pressClicks(el) && isAuto(st, el, DEFAULTS.press)) {
+        // Wait a moment before clicking: if this press opens a dialog, changes a state, fails validation, or the
+        // page's own handler plays a sound (play('copy') in an onclick), that sound is the answer instead (one sound
+        // per action). Some of those come before this handler runs (the observer runs between the page's
+        // listeners and ours), some after (a form's default action), so the test is against the event's own time,
+        // which is before both.
+        // 10 ms, not 0: WebKit closes a <dialog> from a method=dialog form in a task after the click, and that
+        // task can come after a 0 ms timer. 10 ms is far below what anyone hears as a delay.
+        const pressed = e.timeStamp;
+        setTimeout(() => {
+          if (s !== st) return;
+          if (st.playedAt < pressed) playAs(DEFAULTS.press, modifiers(el), el);
+          else trace(st, DEFAULTS.press, el, 'replaced by the sound this press caused');
+        }, PRESS_WAIT_MS);
+      }
+    },
+    { signal },
+  );
+  root.addEventListener(
+    'change',
+    (e) => {
+      if (!(e.target instanceof Element)) return;
+      const el = near(e.target, '[data-sound-change]');
+      const input = e.target as HTMLInputElement;
+      if (el) answer(el, null, input.type === 'checkbox' && !input.checked);
+      else autoAnswer(e.target, changeChoice(e.target));
+    },
+    { signal },
+  );
+  // A slider with few steps ticks at each one (auto.ts decides which sliders).
+  root.addEventListener(
+    'input',
+    (e) => {
+      const el = e.target instanceof Element ? e.target : null;
+      const choice = el && !near(el, '[data-sound-change]') ? inputChoice(el) : null;
+      if (el && choice && isAuto(st, el, choice.name)) playAs(choice.name, modifiers(el), el);
+    },
+    { signal },
+  );
+  // A submit the browser refused because a field is invalid. 'invalid' does not bubble, hence capture.
+  root.addEventListener('invalid', (e) => e.target instanceof Element && autoAnswer(e.target, { name: 'error' }), { capture: true, signal });
+  // Drag and drop: lifting a draggable element, and landing on a drop target.
+  root.addEventListener(
+    'dragstart',
+    (e) => {
+      const el = e.target instanceof Element ? near(e.target, '[draggable=true]') : null;
+      if (el && isAuto(st, el, 'pickup')) playAs('pickup', modifiers(el), el);
+    },
+    { signal },
+  );
+  root.addEventListener('drop', (e) => e.target instanceof Element && autoAnswer(e.target, { name: 'knock' }), { signal });
+  st.observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true, attributeFilter: STATES });
+  reflect();
+}
+
+/**
+ * Plays one sound. Silent, without error, when sound is off, before the
+ * visitor's first press or key, while they are away, or when `allow` says no.
+ * Calls init() with defaults if it has not been called.
+ */
+export function play(name: SoundName | (string & {}), options: PlayOptions = {}): void {
+  playAs(name, options);
+}
+
+// play(), with the element that asked for the sound when it was the library's own wiring (for the debug log).
+function playAs(name: string, options: PlayOptions, from?: Element): void {
+  if (typeof window === 'undefined') return;
+  if (!s) init();
+  const st = s!;
+  const def = lookup(name);
+  if (!def) {
+    // Once per name, and at most WARNED_NAMES names: attribute values can be anything, and this must not grow.
+    if (!st.warned.has(name) && st.warned.size < WARNED_NAMES) {
+      console.warn(`[soundfeel] Unknown sound "${name}". Built-in sounds: ${Object.keys(sounds).join(', ')}; or add your own with define().`);
+      st.warned.add(name);
+    }
+    return;
+  }
+  st.playedAt = performance.now();
+  if (!st.enabled) return trace(st, name, from, 'sound is off');
+  if (away(st)) return trace(st, name, from, 'the visitor is away (tab hidden, or window unfocused and idle)');
+  if (!st.allow()) return trace(st, name, from, 'allow() returned false');
+  // The site's tuning for this sound, under whatever the call gives (an attribute that is absent gives undefined).
+  const o: PlayOptions = { ...st.tuning.get(name) };
+  for (const [k, v] of Object.entries(options)) if (v !== undefined) (o as Record<string, unknown>)[k] = v;
+  if (!st.engine) unlock(); // play() called from your own click handler before our listeners saw a gesture
+  const waiting = 'audio has not started (it starts at the first press or key)';
+  if (!st.engine || !st.ctx) return trace(st, name, from, waiting);
+  // A context the browser has not let run yet would play this late, all at once: skip it unless in a gesture.
+  if (st.ctx.state !== 'running' && !activated()) return trace(st, name, from, waiting);
+
+  const now = performance.now();
+  const gain = rapidGain(now - (st.last.get(name) ?? -Infinity));
+  if (gain === 0) return trace(st, name, from, 'the same sound played a moment ago');
+  st.last.set(name, now);
+  try {
+    const checked = checkOptions(o); // throws on a value that is not a finite number: warned below
+    const samples = def.render(checked, { key: st.key, material: st.material, sampleRate: st.ctx.sampleRate, seed: (plays++ * 7919 + Math.random() * 1e9) | 0 });
+    if (gain !== 1) for (let i = 0; i < samples.length; i++) samples[i] *= gain;
+    st.engine.play(samples, checked.wet ?? def.wet);
+    trace(st, name, from);
+  } catch (error) {
+    console.warn(`[soundfeel] play("${name}"): ${(error as Error).message}`); // a bad option (say, a misspelt chord note) must not break the page
+  }
+}
+
+/** Turns sound on or off, as a sound switch does, and remembers the choice if `remember` is on. */
+export function setEnabled(on: boolean): void {
+  if (typeof window === 'undefined') return;
+  if (!s) init();
+  const st = s!;
+  st.enabled = on;
+  if (st.remember) write(on);
+  reflect();
+  if (on) unlock(); // inside a gesture this starts audio at once; otherwise it waits for the next one
+  changed();
+}
+
+/** Whether sound is on (the visitor's choice, not whether audio has started yet). */
+export function isEnabled(): boolean {
+  return s?.enabled ?? false;
+}
+
+/** Sets the master level, 0 to 1 (clamped; throws a RangeError if not a finite number). */
+export function setLevel(level: number): void {
+  const checked = finite('level', level, [0, 1]);
+  if (!s) return;
+  s.level = checked;
+  s.engine?.setLevel(s.level);
+}
+
+/** Changes the key for sounds played from now on. Throws if the key cannot be read. */
+export function setKey(key: Key): void {
+  const scale = parseKey(key); // checked first: a bad key throws whether or not init() has run
+  if (s) s.key = scale;
+}
+
+/** Changes what the mechanical sounds are made of, for sounds played from now on. */
+export function setMaterial(material: Material): void {
+  const checked = checkMaterial(material); // checked first, as setKey
+  if (s) s.material = checked;
+}
+
+// Each sound's tuning is checked at init, so a value that is not a finite number shows at once, not at every play.
+function checkTuning(tuning: Partial<Record<string, PlayOptions>>): Map<string, PlayOptions> {
+  const out = new Map<string, PlayOptions>();
+  for (const [name, o] of Object.entries(tuning)) if (o) out.set(name, checkOptions(o));
+  return out;
+}
+
+
+export type PadOptions = {
+  /** The chord's scale degree in the current key. Default 1. */
+  note?: number;
+  /** An explicit chord instead, low to high, as note names. */
+  chord?: string[];
+  /** 1 is as designed (very quiet). There is a ceiling, whatever is asked. */
+  level?: number;
+};
+export type PadHandle = { setLevel(level: number): void; stop(): void };
+
+/**
+ * Starts a pad: a soft held chord that slowly drifts, under everything else.
+ * It sounds while sound is on and the visitor is here, and comes back by
+ * itself after a mute or a visit elsewhere. Call stop() when it is done.
+ */
+export function pad(options: PadOptions = {}): PadHandle {
+  if (typeof window === 'undefined') return { setLevel() {}, stop() {} };
+  if (!s) init();
+  const st = s!;
+  const notes = options.chord?.length
+    ? checkChord(options.chord).map(noteHz)
+    : chordIn(st.key, Math.round(finite('note', options.note ?? 1, OPTION_RANGES.note)), PAD_LOW, 4);
+  const p: Pad = { notes, level: PAD_LEVEL * finite('level', options.level ?? 1, OPTION_RANGES.level) };
+  st.pads.add(p);
+  changed();
+  return {
+    setLevel(level) {
+      p.level = PAD_LEVEL * finite('level', level, OPTION_RANGES.level);
+      p.voice?.setLevel(p.level);
+    },
+    stop() {
+      st.pads.delete(p);
+      p.voice?.stop();
+      p.voice = undefined;
+    },
+  };
+}
+
+/** Removes every listener, stops every sound and closes the audio context. init() can be called again after. */
+export function destroy(): void {
+  if (!s) return;
+  s.listeners.abort();
+  s.unlock.abort();
+  s.observer.disconnect();
+  clearTimeout(s.idle);
+  s.engine?.close();
+  s = undefined;
+}
