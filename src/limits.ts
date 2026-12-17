@@ -99,6 +99,8 @@ export function checkRecipe(recipe: Recipe): Recipe {
     level: n('level', recipe.level, RECIPE.level),
     ...(recipe.tuned ? { tuned: true } : {}),
     ...(recipe.low !== undefined ? { low: n('low', recipe.low, RECIPE.low) } : {}),
+    // A name only; define() checks that it is a material.
+    ...(recipe.material !== undefined ? { material: String(recipe.material) } : {}),
     parts: (slots(recipe.parts) as Part[]).map((part, i): Part => {
       const p = `parts[${i}]`;
       if (!part || typeof part !== 'object') throw new TypeError(`recipe.${p} must be a part, like { at: 0, contactMs: 0.3, g: 1, modes: [...] }.`);

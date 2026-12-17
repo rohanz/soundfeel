@@ -3,7 +3,7 @@
 // spectrum so they stay apart: warm (many soft harmonics), dark (low and nearly pure), air (noise tuned by narrow
 // filters), drone (one note whose harmonics move), glass (high near-sines with a tremolo).
 // The small helpers here are exported for swells.ts and motifs.ts (same batch); they are not part of the API.
-import { k, type Entry, type PlayOptions } from './kit';
+import { family, k, type Entry, type PlayOptions } from './kit';
 
 type Context = Parameters<Entry['render']>[1];
 const { PAD_LOW, CHORD_LOW, CHIME_LOW } = k.registers;
@@ -69,7 +69,7 @@ const releaseOf = (o: PlayOptions, standard: number) => Math.min(0.85, Math.max(
 const chordOf = (o: PlayOptions, c: Context, low: number, size: number, octave = 1) =>
   o.chord?.length ? o.chord.map((n) => k.noteHz(n) * octave) : k.chordIn(c.key, o.note ?? 1, low, size);
 
-export const pads: Record<string, Entry> = {
+export const pads: Record<string, Entry> = family({
   // Each chord note is a soft saw-like stack of harmonics (falling off fast, so warm, not buzzy), doubled a few
   // cents apart so the pair beats slowly, as an ensemble of strings does.
   warmpad: {
@@ -208,4 +208,4 @@ export const pads: Record<string, Entry> = {
       return swell(out, 0.2, releaseOf(o, 0.55), 0.07 * gainOf(i, 0.5) * k.levelOf(o));
     },
   },
-};
+});

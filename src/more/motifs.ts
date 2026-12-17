@@ -1,7 +1,7 @@
 // Motifs: short tuned figures of one to five notes that say something (a question, an answer, yes, no), always in
 // the site's key: every note is a scale degree counted from `note`. Built with `phrase` (kit.ts) from the core's and
 // the catalogue's tuned sounds, or from the small voices below, so every option reaches them the same way.
-import { k, phrase, type Entry, type PlayOptions } from './kit';
+import { family, k, phrase, type Entry, type PlayOptions } from './kit';
 import { instruments } from './instruments';
 import { clamp01, peakTo } from './pads';
 
@@ -103,7 +103,7 @@ function epiano(f: number, i: number, tone: number, ring: number, sr: number): F
 }
 
 // The steps' intensities are relative to each phrase's own (`intensity` in the options below, 0.5 unless set).
-export const motifs: Record<string, Entry> = {
+export const motifs: Record<string, Entry> = family({
   question: phrase(
     'motifs',
     3,
@@ -225,4 +225,4 @@ export const motifs: Record<string, Entry> = {
     ],
     { level: 0.088, wet: 0.3, gain: 0.5 },
   ),
-};
+});

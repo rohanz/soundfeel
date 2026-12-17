@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { sounds } from '../src/index';
 import { catalogue } from '../src/more/index';
 import { CHARACTER, respondsTo, SIZE } from '../scripts/responds';
-import { END, SOUNDS_END, SOUNDS_START, soundsTable, START, table } from '../scripts/options-table';
+import { END, MATERIALS_END, MATERIALS_START, materialNames, materialsParagraph, NAMES_END, NAMES_START, SOUNDS_END, SOUNDS_START, soundsTable, START, table } from '../scripts/options-table';
 
 const names = [...Object.keys(sounds), ...Object.values(catalogue).flatMap((f) => Object.keys(f))];
 
@@ -26,5 +26,8 @@ describe('every sound is customisable', () => {
     const stated = text.slice(text.indexOf(START), text.indexOf(END) + END.length);
     expect(stated).toBe(table());
     expect(text.slice(text.indexOf(SOUNDS_START), text.indexOf(SOUNDS_END) + SOUNDS_END.length)).toBe(soundsTable());
+    expect(text.slice(text.indexOf(MATERIALS_START), text.indexOf(MATERIALS_END) + MATERIALS_END.length)).toBe(materialsParagraph());
+    const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+    expect(readme.slice(readme.indexOf(NAMES_START), readme.indexOf(NAMES_END) + NAMES_END.length)).toBe(materialNames());
   }, 600000);
 });

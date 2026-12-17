@@ -1,12 +1,12 @@
 // Timers: clocks, alarms and the ends of countdowns. The mechanical ones are struck recipes (the core's model, so
 // pitch, ring, tone, intensity and material work as on the core's); the electronic and granular ones use the small
 // voice synth in game.ts, where `seconds` sets how long they run.
-import { k, struck, type Entry } from './kit';
+import { family, k, struck, type Entry } from './kit';
 import { synth } from './game';
 
 const T = 'timers' as const;
 
-export const timers: Record<string, Entry> = {
+export const timers: Record<string, Entry> = family({
   // A clock escapement: the pallet's bright tick, then a lower, woodier tock as the other pallet catches, both
   // ringing the case briefly. A real clock is a second apart; this pair is squeezed to read as one sound.
   ticktock: struck(
@@ -127,4 +127,4 @@ export const timers: Record<string, Entry> = {
       ];
     },
   ),
-};
+});

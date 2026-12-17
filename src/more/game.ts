@@ -4,7 +4,7 @@
 //
 // `voices` and `synth` below are the small synth that game, timers and messages share: each sound is a list of
 // voices, and every option reaches it the same way.
-import { fit, k, type Entry, type Family, type PlayOptions } from './kit';
+import { family, fit, k, type Entry, type Family, type PlayOptions } from './kit';
 
 type Context = Parameters<Entry['render']>[1];
 
@@ -119,7 +119,7 @@ export function synth(
 const G = 'game' as const;
 const { GLIDE_LOW, TINE_LOW } = k.registers;
 
-export const game: Record<string, Entry> = {
+export const game: Record<string, Entry> = family({
   // The classic pickup: a short note, then a fourth up, held and fading. Square voice.
   collect: synth(
     G,
@@ -228,4 +228,4 @@ export const game: Record<string, Entry> = {
     { level: 0.05 },
     ({ n }) => [{ at: 0, dur: 0.04, f: n(5), wave: SQUARE, t60: 0.1, attack: 0.001 }],
   ),
-};
+});

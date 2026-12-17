@@ -14,11 +14,15 @@ npm run typecheck   # tsc --noEmit over src, tests, scripts
 # (dist/kit-*.d.ts, shared by the per-family types) from an earlier build is packed.
 npm run build       # tsup -> dist/index.js (+ .d.ts) and dist/soundfeel.min.js (one file, no imports);
                     #   dist/more.js (+ .d.ts) and dist/soundfeel.more.min.js (the catalogue, importing the core beside it)
-npm run e2e         # builds, then Playwright in real Chromium: automatic mode, the attribute wiring, the demo page
+npm run e2e         # builds, then Playwright in real Chromium: automatic mode, the attribute wiring, the demo page,
+                    #   and e2e/import-forms.spec.ts (Node, on the built files: every import form and order alike)
 npm run e2e:all     # the same in Chromium, Firefox and WebKit (see Browsers under "Not done yet" for paths)
 npm run measure     # tables: every sound (length, peak, A-weighted loudness, brightness, silent ends); the catalogue
                     #   with each sound's nearest neighbour by distance; each material, core and catalogue
-npm run options-table  # measure what every sound responds to; rewrite the table in llms.txt and demo/responds.json
+npm run options-table  # measure what every sound responds to; rewrite the generated blocks in llms.txt (that table,
+                       #   the catalogue table, the materials paragraph), the material names in README.md, and
+                       #   demo/responds.json
+npx tsx scripts/fingerprints.ts  # rewrite test/more-fingerprints.json from the code (only when approving)
 npx tsx scripts/catalogue-check.ts [family|name]  # the catalogue bar, per sound (see the rules below)
 npm run demo        # builds, serves http://localhost:4173/demo/ to audition every sound
 npm run check       # typecheck + unit + e2e + size, everything before calling work done
@@ -117,6 +121,23 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   him listen again), then raise `APPROVED_THROUGH` in `src/more/index.ts` and run `npx tsx scripts/fingerprints.ts`,
   which rewrites `test/more-fingerprints.json` from the code as it is (check with git that the earlier entries did
   not change: an approved sound must not change).
+- **Every catalogue definition is guarded where it is made, and there is one per name.** dist/more.js and each
+  dist/more/<family>.js carry their own copies of the definitions (no code splitting), and a phrase plays its steps
+  through definitions embedded in its own bundle. So each family file wraps its record in `family()` (kit.ts), which
+  guards every entry at once (the core's `guard` is idempotent), and `registerAll` points every exported record at
+  the registered definition. `e2e/import-forms.spec.ts` imports each family alone, with the full catalogue in both
+  orders, and alone with the catalogue, in fresh Node processes, and requires identical samples (extreme options
+  too) and the registered definition everywhere. A new family file must use `family()`.
+- **Notes reach catalogue renderers bounded.** `k.noteIn`, `k.chordIn` and `k.noteHz` in `src/more/kit.ts` move a
+  frequency by octaves into 20 Hz to 16 kHz: note -21 in a one-note custom scale is otherwise 21 octaves down, and
+  a renderer whose work or allocation follows the period (the plucked string's delay line) must never see that.
+  A renderer with its own limit on top (pluck needs at least 2.6 samples per period) enforces it itself.
+  `test/more-limits.test.ts` sweeps every catalogue sound at both note ends in far-reaching and custom keys, at 8 and
+  48 kHz, for finiteness, peak, length and time.
+- **Renaming a catalogue material** is changing its key in `MATERIALS` (`src/more/materials.ts`), then
+  `npm run options-table` (the docs' material lists are generated) and `npx tsx scripts/fingerprints.ts` (the
+  fingerprints are keyed by material name; check git shows only the key changed). `clay` is not settled: the owner
+  expects a different name (it sits next to `ceramic`).
 - **Dropping a sound**: delete its entry, then `npm run options-table` and the counts in the docs. If a phrase uses
   it (grep its family record, e.g. `instruments.woodblock`), rebuild or drop the phrase too.
 - **Plastic is the sounds as designed.** `madeOf(recipe, 'plastic')` returns the recipe object itself; a test checks
@@ -192,7 +213,19 @@ made under the old name and still say `detent` there; they are not part of the p
   rubber, ceramic, paper, stone, brass and clay; clay was drafted as "bamboo" and renamed at his request), with no
   other changes. Tried and dropped along the way: felt (4.7 from rubber), leaves (4.3 from openhat, a paper rustle
   by spectrum), musicbox (the core tine is a music-box tooth), and as near-duplicates of core sounds in batch 1,
-  marble, a light switch, a pen click and a glockenspiel. To be published as 0.2.0, the first version with the catalogue (0.1.0 is the core alone).
+  marble, a light switch, a pen click and a glockenspiel. To be published as 0.2.0, the first version with the
+  catalogue (0.1.0 is the core alone). The first outside review of 0.2.0 (2026-12-18) found unbounded notes in the
+  plucked string, unguarded definitions depending on import order, a widened core `family` type, `define()` able to
+  shadow catalogue names, and textures whose recipes did not round-trip; all fixed with tests, approved sounds
+  unchanged at their defaults.
+- **A `variation` option** (how much each hit varies; asked about 2026-12-18, not built). The plan: one multiplier,
+  default 1, on every per-hit amount in `strike.ts` (`renderRaw`: whole-sound pitch drift 1.2%, per-mode pitch
+  0.8%, contact 12%, mode decay 8%, mode balance 12%, noise pitch 5%, each part's `jitter`; `render`: level 10%).
+  At 1 it multiplies by exactly 1 and draws the same random numbers, so every approved sound stays identical; at 0
+  every hit is the design. Range 0 to 3; about 2 to 2.5 still sounds like one object hit differently, past 3 it
+  sounds like different objects. Tuned sounds keep no pitch drift. Per call, per sound in `tuning`, an attribute,
+  and site-wide in `init()`. Custom catalogue renders (pluck, pads, phrases' own voices) would ignore it unless
+  wired; the options table would show where it applies.
 
 - **Considered and deferred (2026-12-17, from a newcomer's critique of the docs)**: owned instances
   (`createSoundfeel()`), a storage adapter or configurable storage key, action identifiers for "one sound per

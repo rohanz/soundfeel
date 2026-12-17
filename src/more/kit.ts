@@ -4,7 +4,25 @@ import { internals } from '../index';
 import type { Recipe } from '../strike';
 import type { PlayOptions, SoundDef } from '../sounds';
 
-export const k = internals;
+// A note's frequency, moved by whole octaves into LOWEST_HZ..HIGHEST_HZ. A degree within the limits can still be far
+// out of the audible range (note -21 in a one-note scale is 21 octaves down), and several catalogue renderers do work
+// or allocate in proportion to the period (a plucked string's delay line). Moving by octaves keeps it in the key.
+// Every catalogue sound at its defaults is far inside, so this changes nothing there.
+export const LOWEST_HZ = 20;
+export const HIGHEST_HZ = 16000;
+export const audible = (f: number) => {
+  if (!(f > 0 && f < Infinity)) return LOWEST_HZ; // unreachable from checked options; a loop below must end
+  while (f < LOWEST_HZ) f *= 2;
+  while (f > HIGHEST_HZ) f /= 2;
+  return f;
+};
+// The catalogue reaches the core only through `k`, so its notes are bounded here, once, for every renderer.
+export const k = {
+  ...internals,
+  noteIn: (...a: Parameters<typeof internals.noteIn>) => audible(internals.noteIn(...a)),
+  chordIn: (...a: Parameters<typeof internals.chordIn>) => internals.chordIn(...a).map(audible),
+  noteHz: (name: string) => audible(internals.noteHz(name)),
+};
 export type { PlayOptions, Recipe, SoundDef };
 type Context = Parameters<SoundDef['render']>[1];
 
@@ -36,7 +54,7 @@ export type Family = (typeof FAMILIES)[number];
  * A catalogue sound: a SoundDef with its family and the batch it arrived in. A batch is approved as a whole or sound
  * by sound; `approved` in index.ts is the record.
  */
-export type Entry = SoundDef & { family: Family; batch: number };
+export type Entry = Omit<SoundDef, 'family'> & { family: Family; batch: number };
 
 /** A struck sound from a recipe (the core's model). Follows the material and every dial, as the core's do. */
 export function struck(family: Family, batch: number, recipe: Recipe, use: string, feel = {}, low?: number): Entry {
@@ -48,8 +66,8 @@ export function struck(family: Family, batch: number, recipe: Recipe, use: strin
  * become metal), so it renders as written whatever material the site uses. pitch, ring and tone work as usual.
  */
 export function texture(family: Family, batch: number, recipe: Recipe, use: string, feel = {}): Entry {
-  const def = k.mechanical(recipe, use, feel);
-  return { ...def, family, batch, render: (o, c) => def.render(o, { ...c, material: 'plastic' }) };
+  // Through the recipe rather than a wrapper, so recipeOf() hands the fixed material on to a define()d copy.
+  return { ...k.mechanical({ ...recipe, material: 'plastic' }, use, feel), family, batch };
 }
 
 /** Any sound, core or catalogue, that a phrase step can play. */
@@ -125,7 +143,26 @@ export function fit(s: Float32Array, sr: number, seconds = 2): Float32Array {
   return out;
 }
 
-/** Registers a family's sounds. A name already in the catalogue (the same file imported twice) is skipped. */
+/**
+ * A family's record of sounds, each guarded as it is made (limits.ts through the core's guard), so every definition
+ * checks its options and context whoever calls it: play(), a phrase that plays it as a step, or a site calling
+ * `render` on an exported definition, in any bundle and whether or not this copy is the one registered. Each family
+ * file wraps its record in this.
+ */
+export function family<T extends Record<string, Entry>>(entries: T): T {
+  for (const def of Object.values(entries)) k.guard(def);
+  return entries;
+}
+
+/**
+ * Registers a family's sounds, then points the record at the registered definitions. dist/more.js and each
+ * dist/more/<family>.js carry their own copies of the definitions, so whichever is imported first registers its copy
+ * and a later one skips the name; pointing the later record at the registered copy keeps one definition per name,
+ * whatever the import order.
+ */
 export function registerAll(entries: Record<string, Entry>): void {
-  for (const [name, def] of Object.entries(entries)) if (!k.registered(name)) k.register(name, def);
+  for (const [name, def] of Object.entries(entries)) {
+    if (!k.registered(name)) k.register(name, def);
+    entries[name] = k.lookup(name) as Entry;
+  }
 }

@@ -1,12 +1,12 @@
 // Textures: sounds of surfaces and materials rubbing, made of many short noise grains (the core's strike model with
 // noise contacts, as its swishes are). They do not change with the material (see `texture` in kit.ts).
-import { k, texture, type Entry } from './kit';
+import { family, k, texture, type Entry } from './kit';
 
 // A fixed scatter for the grains, so each texture's design is the same every build; the strike model's per-hit
 // jitter then varies them on every play.
 const scatter = (n: number, seed: number) => Array.from({ length: n }, (_, i) => ((Math.sin((i + 1) * 12.9898 + seed * 78.233) * 43758.5453) % 1 + 1) % 1);
 
-export const textures: Record<string, Entry> = {
+export const textures: Record<string, Entry> = family({
   // A page turned: the sheet lifts with a rising swish, crackles as it bends, and lands with a soft low flap.
   page: texture(
     'textures',
@@ -180,7 +180,7 @@ export const textures: Record<string, Entry> = {
       return out;
     },
   }),
-};
+});
 
 /**
  * One grain of a custom texture, times in ms: a puff of band-passed noise (with `q`) or a short sine (without), with

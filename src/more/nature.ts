@@ -1,10 +1,10 @@
 // Nature: water, stone, birds, fire and air, each made of grains (see `grainy` in textures.ts). Water sounds are
 // the rising chirp a small air bubble makes as it is pushed into shape under the surface; the rest are clusters of
 // noise and tiny clicks. None change with the material.
-import type { Entry } from './kit';
+import { family, type Entry } from './kit';
 import { grainy, type Grain } from './textures';
 
-export const nature: Record<string, Entry> = {
+export const nature: Record<string, Entry> = family({
   // A drop falling into water: a faint tick as it hits, then the small bubble it traps rings with a quick upward
   // chirp (the "plip"), gone in a twentieth of a second.
   drip: grainy('nature', 2, 'drip: a drop of water falling into water, a tiny rising plip', 'one small thing arriving: an item added to a queue, a message saved, a gentle nudge', {
@@ -134,4 +134,4 @@ export const nature: Record<string, Entry> = {
       { at: s * 250, f: 1600, q: 2, attackMs: s * 200, ms: s * 450, g: 0.15 },
     ],
   }),
-};
+});

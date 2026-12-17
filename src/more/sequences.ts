@@ -1,10 +1,10 @@
 // Sequences: short phrases made from other sounds, for moments with a shape in time. Built with `phrase` (kit.ts),
 // so every option reaches them the same way: note, pitch, intensity, ring, tone, seconds, material, level, off.
-import { k, phrase, type Entry } from './kit';
+import { family, k, phrase, type Entry } from './kit';
 import { instruments } from './instruments';
 import { objects } from './objects';
 
-export const sequences: Record<string, Entry> = {
+export const sequences: Record<string, Entry> = family({
   countdown: phrase(
     'sequences',
     1,
@@ -62,4 +62,4 @@ export const sequences: Record<string, Entry> = {
     ],
     { level: 0.18 },
   ),
-};
+});

@@ -1,6 +1,6 @@
 // Every sound tested as numbers: these are pure functions returning samples.
 import { describe, expect, it } from 'vitest';
-import { define, keyNote, materials, renderSound, sounds, type Material, type SoundName } from '../src/index';
+import { define, keyNote, materials, renderSound, sounds, type Family, type Material, type SoundName } from '../src/index';
 import { madeOf } from '../src/materials';
 import { spectrum } from '../scripts/spectrum';
 import { recipes } from '../src/recipes';
@@ -72,6 +72,13 @@ const approved: [string, () => Float32Array, number[]][] = [
   ['send', () => renderSound('send', {}, { seed: 5 }), [3029, 14.907067, -25.833408]],
   ['discard', () => renderSound('discard', {}, { seed: 5 }), [3951, 48.694278, 759.253209]],
 ];
+
+// A compile-time check as much as a test (npm run typecheck covers test/): a core sound's family is one of the
+// core's four names, not widened by the catalogue's families.
+it("a core sound's family has the core's narrow type", () => {
+  const family: Family = sounds.detent.family;
+  expect(['mechanical', 'chime', 'swell', 'cue']).toContain(family);
+});
 
 describe('the sounds approved by ear', () => {
   for (const [name, make, expected] of approved) {

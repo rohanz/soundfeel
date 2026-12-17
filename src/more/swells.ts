@@ -1,10 +1,10 @@
 // Swells: tuned motions beyond the core's fold, bloom, lift and settle.
-import { fit, k, type Entry } from './kit';
+import { family, fit, k, type Entry } from './kit';
 import { bandpass, clamp01, gainOf, peakTo } from './pads';
 
 const { CHIME_LOW, GLIDE_LOW } = k.registers;
 
-export const swells: Record<string, Entry> = {
+export const swells: Record<string, Entry> = family({
   // A cascade of tiny glassy notes falling through the chord from two octaves up, each quieter than the last, in
   // the shared reverb: a sparkle.
   shimmer: {
@@ -133,7 +133,7 @@ export const swells: Record<string, Entry> = {
       return peakTo(fadeEnds(out, sr), 0.07 * gainOf(i, 0.5) * k.levelOf(o));
     },
   },
-};
+});
 
 /** A 10 ms fade at the end, so the last sample is exactly 0, and the first sample set to 0. */
 function fadeEnds(s: Float32Array, sr: number): Float32Array {

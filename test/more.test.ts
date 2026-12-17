@@ -222,7 +222,7 @@ describe('materials', () => {
     for (const x of catalogueMaterials) expect(Math.abs(m[x].loudness - m.plastic.loudness), x).toBeLessThan(1);
   });
   it('each catalogue material is at least 5.7 from every other material (the closest approved pair, plastic and ceramic)', () => {
-    for (const x of catalogueMaterials) for (const y of all) if (x !== y) expect(apart(x, y), `${x} vs ${y}`).toBeGreaterThanOrEqual(5.6);
+    for (const x of catalogueMaterials) for (const y of all) if (x !== y) expect(apart(x, y), `${x} vs ${y}`).toBeGreaterThanOrEqual(5.7);
   }, 60000);
   it('rubber is the dullest of the approved six and shorter than all but paper; ceramic the brightest of those six', () => {
     for (const x of ['plastic', 'wood', 'metal', 'glass', 'ceramic']) {
@@ -239,12 +239,32 @@ describe('materials', () => {
 });
 
 describe('recipeOf: a new sound from a built-in one', () => {
-  it('gives a copy of a struck sound, core or catalogue, that define() accepts and that plays the same', () => {
-    for (const n of ['knock', 'latch', 'woodblock']) {
+  it('round-trips: every sound recipeOf accepts, defined from its copy, plays the same samples in every material', () => {
+    // Textures included: they keep their fixed material through the recipe (Recipe.material), so a copy does too.
+    const all = ['plastic', 'wood', 'metal', 'glass', ...catalogueMaterials];
+    const names = Object.keys(allSounds).filter((n) => recipeOf(n));
+    expect(names.length).toBeGreaterThan(60); // 72 today: the core's 14 mechanical sounds and the catalogue's struck sounds and textures
+    for (const n of names) {
       const { recipe, defaults } = recipeOf(n)!;
       define(`my-${n}`, recipe, defaults);
-      expect(Array.from(renderSound(`my-${n}`, {}, { seed: 3 })), n).toEqual(Array.from(renderSound(n, {}, { seed: 3 })));
+      for (const material of all) {
+        for (const o of [{}, { pitch: 1.2, note: 3, ring: 1.4, tone: 0.8, intensity: 0.9 }]) {
+          const mine = renderSound(`my-${n}`, o, { seed: 3, material });
+          const theirs = renderSound(n, o, { seed: 3, material });
+          expect(mine.length === theirs.length && mine.every((x, i) => x === theirs[i]), `${n} ${material} ${JSON.stringify(o)}`).toBe(true);
+        }
+      }
     }
+  }, 120000);
+  it("a texture's copy keeps the texture's fixed material: it does not change with the site's", () => {
+    const { recipe, defaults } = recipeOf('page')!;
+    expect(recipe.material).toBe('plastic');
+    define('my-page-2', recipe, defaults);
+    expect(Array.from(renderSound('my-page-2', {}, { material: 'metal' }))).toEqual(Array.from(renderSound('page', {}, { material: 'plastic' })));
+  });
+  it("define() refuses a catalogue sound's name once the catalogue is imported, so play() and allSounds agree", () => {
+    const { recipe } = recipeOf('knock')!;
+    for (const n of ['latch', 'coin', 'pluck']) expect(() => define(n, recipe), n).toThrow(/built-in sound/);
   });
   it('a derived sound can change anything, and the copy is not the original', () => {
     const { recipe, defaults } = recipeOf('latch')!;

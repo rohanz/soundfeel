@@ -1,14 +1,14 @@
 // Instruments: tuned struck and plucked things. Each plays the scale degree in `note` in the site's key, like the
 // core's tine. The struck ones are tuned recipes (the first mode is the note as written, for degree 1 in C); the
 // plucked string is its own small model below.
-import { k, struck, type Entry } from './kit';
+import { family, audible, k, struck, type Entry } from './kit';
 
 const { TINE_LOW, CHIME_LOW, GLIDE_LOW } = k.registers;
 const C4 = 261.63;
 const C5 = 523.25;
 const C6 = 1046.5;
 
-export const instruments: Record<string, Entry> = {
+export const instruments: Record<string, Entry> = family({
   // A marimba bar: wood, tuned so its first overtone is two octaves up (ratio about 3.9), with a resonator tube
   // under it that keeps the fundamental going; a soft yarn mallet, so a rounded attack.
   marimba: struck(
@@ -315,7 +315,7 @@ export const instruments: Record<string, Entry> = {
     render: (o, c) =>
       k.scaleBy(renderHarp(k.noteIn(c.key, o.note ?? 1, CHIME_LOW), o.intensity ?? 0.5, c.sampleRate, o.tone ?? 1, o.ring ?? 1), 0.046 * k.levelOf(o)),
   },
-};
+});
 
 /**
  * A vibraphone note: the bar's three tuned partials (1, 4 and 10 times the note) each dying away at its own rate,
@@ -392,6 +392,11 @@ export function renderPluck(f: number, intensity: number, seed: number, sr: numb
   const random = k.seeded(seed);
   // `rings` (the ring option) lengthens the decay; `tone` brightens the pluck. At 1, as approved.
   const out = new Float32Array(Math.round(1.1 * Math.min(rings, 1.7) * sr));
+  // The string must be at least 2.6 samples long for the loop below (d of 2, and the allpass's fraction of at
+  // least 0.1, which keeps it stable), so at a low sample rate a very high note drops by octaves until it fits.
+  // Bounded again here (kit.ts) for any caller, so the delay line stays at most sr / 20 samples.
+  f = audible(f);
+  while (sr / f < 2.6) f /= 2;
   // One pass round the loop is d samples of delay line, half a sample in the averaging filter, and `frac` in the
   // allpass: together exactly one period.
   const period = sr / f - 0.5;

@@ -1,6 +1,6 @@
 // Toys: springs, squeakers, whistles and wind-up things, for playful interfaces. The clicky ones are struck recipes
 // (the core's model); the voiced ones (boing, squeak, slidewhistle) are small renders of their own below.
-import { k, struck, type Entry, type PlayOptions } from './kit';
+import { family, k, struck, type Entry, type PlayOptions } from './kit';
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
@@ -109,7 +109,7 @@ function renderSlideWhistle(o: PlayOptions, sr: number, seed: number): Float32Ar
 // A small rattle's beads: sixteen grains in two shakes, at fixed but uneven times (each hit's jitter moves them).
 const GRAINS = [0, 5, 11, 15, 22, 27, 36, 48, 190, 195, 202, 207, 213, 221, 230, 244];
 
-export const toys: Record<string, Entry> = {
+export const toys: Record<string, Entry> = family({
   boing: {
     family: 'toys',
     batch: 2,
@@ -212,4 +212,4 @@ export const toys: Record<string, Entry> = {
     'counting one: a tally kept, a counter stepped, a vote cast',
     { intensity: 0.6 },
   ),
-};
+});

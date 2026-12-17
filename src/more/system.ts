@@ -2,7 +2,7 @@
 // tones, since that is what such a change sounds like on real equipment; they are made by `electronic` below, a few sine
 // voices with pitch glides. A relay or plug click, where there is one, is a core sound mixed in, so it follows the
 // site's material.
-import { fit, k, type Entry, type Family, type PlayOptions, type Recipe } from './kit';
+import { family, fit, k, type Entry, type Family, type PlayOptions, type Recipe } from './kit';
 
 type Context = Parameters<Entry['render']>[1];
 type Placed = { at: number; samples: Float32Array };
@@ -124,7 +124,7 @@ export function noise(recipe: Recipe, o: PlayOptions, c: Context, at: number, ga
   return { at, samples: k.scaleBy(normalised(s), gain) };
 }
 
-export const system: Record<string, Entry> = {
+export const system: Record<string, Entry> = family({
   // A plug seating (a small snap) and two quick bright pips rising a fourth: the link is up.
   connect: electronic(
     'system',
@@ -225,4 +225,4 @@ export const system: Record<string, Entry> = {
         return [{ at: 0, f, from: 2, glide: 0.2, partials: [[1, 1], [2, 0.4], [4, 0.12]], attack: 0.004, hold: 0.03, decay: 0.22 }];
       },
   ),
-};
+});

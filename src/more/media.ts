@@ -1,7 +1,7 @@
 // Media: playback controls. The transport keys (play, pause, stop, skip) are the keys of a tape deck, in the core's
 // strike model, so they follow the site's material; rewind, record, mute and volume add electronic tones (`electronic` in
 // system.ts) where a real machine would make one: a spooling whine, a record beep, a tuned step.
-import { k, struck, type Entry } from './kit';
+import { family, k, struck, type Entry } from './kit';
 import { BEEP, click, electronic, noise, SOFT } from './system';
 
 const { CHIME_LOW } = k.registers;
@@ -9,7 +9,7 @@ const { CHIME_LOW } = k.registers;
 /** Tape hiss under rewind's whine: broad, bright noise swelling over a quarter second as the tape speeds past. */
 const HISS = { about: 'hiss', level: 1, parts: [{ at: 0, contactMs: 1, g: 1, modes: [], noise: { f: 4000, q: 0.6, attackMs: 180, ms: 140, g: 1 } }] };
 
-export const media: Record<string, Entry> = {
+export const media: Record<string, Entry> = family({
   // A tape deck's play key: the key goes down, the pinch roller engages with a low clunk a moment later, and the
   // capstan motor whirs briefly as the tape starts to move.
   play: struck(
@@ -115,4 +115,4 @@ export const media: Record<string, Entry> = {
     { level: 0.05, wet: 0 },
     (o, c) => [{ at: 0, f: k.noteIn(c.key, o.note ?? 1, CHIME_LOW), from: 1.3, glide: 0.012, partials: [[1, 1], [2, 0.3], [3, 0.1]], attack: 0.002, hold: 0.012, decay: 0.07 }],
   ),
-};
+});

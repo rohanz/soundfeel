@@ -1,7 +1,7 @@
 // Navigation: moving around an interface. Whooshes and swipes are filtered noise swept in time (small renderers
 // below, `seconds` sets their length); tab, forward and back are tuned strikes; expand and collapse are one steady
 // tone whose timbre opens or closes (the core's lift and settle move the pitch instead, bloom and fold a chord).
-import { k, struck, type Entry, type PlayOptions } from './kit';
+import { family, k, struck, type Entry, type PlayOptions } from './kit';
 
 const { CHIME_LOW, GLIDE_LOW } = k.registers;
 const C5 = 523.25;
@@ -74,7 +74,7 @@ function opening(f: number, seconds: number, sr: number, from: number, to: numbe
   return out;
 }
 
-export const navigation: Record<string, Entry> = {
+export const navigation: Record<string, Entry> = family({
   // Air rushing past, growing as it nears: the band-pass rises with it (a thing coming closer sounds brighter), the
   // loudness builds to a peak near the end, and it lands with a soft low thud.
   whooshin: {
@@ -278,4 +278,4 @@ export const navigation: Record<string, Entry> = {
       return finish(out, 0.078 * drive(o, 0.5) * k.levelOf(o), sr);
     },
   },
-};
+});

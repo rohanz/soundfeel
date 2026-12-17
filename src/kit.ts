@@ -8,13 +8,15 @@
 import { addMaterial, allMaterials } from './materials';
 import { chordIn, noteHz, noteIn } from './music';
 import { recipes } from './recipes';
-import { CHIME_LOW, CHORD_LOW, GLIDE_LOW, levelOf, mechanical, mix, PAD_LOW, register, registered, scaleBy, sounds, TINE_LOW } from './sounds';
+import { CHIME_LOW, CHORD_LOW, GLIDE_LOW, guard, levelOf, lookup, mechanical, mix, PAD_LOW, register, registered, scaleBy, sounds, TINE_LOW } from './sounds';
 import { DEFAULT_FEEL, render, seeded } from './strike';
 import { renderBell, renderBloom, renderFold, renderGlide, renderTinkle } from './tones';
 
 export const internals = {
   register,
   registered,
+  lookup,
+  guard,
   addMaterial,
   allMaterials,
   mechanical,

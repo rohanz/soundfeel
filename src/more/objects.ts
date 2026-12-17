@@ -1,8 +1,8 @@
 // Objects: more struck and mechanical things, from the core's strike model (recipes as in src/recipes.ts).
 // Each is one entry: to drop a sound, delete its entry (and its line in the demo's batch list).
-import { struck, type Entry } from './kit';
+import { family, struck, type Entry } from './kit';
 
-export const objects: Record<string, Entry> = {
+export const objects: Record<string, Entry> = family({
   // A cabinet latch: the bolt slides over the strike plate (a short rub), its spring tongue snaps into the catch,
   // and the door's body answers a few ms later with a low knock.
   latch: struck(
@@ -426,4 +426,4 @@ export const objects: Record<string, Entry> = {
     'cutting: trimming a clip, splitting an item in two, cutting a selection',
     { intensity: 0.6 },
   ),
-};
+});

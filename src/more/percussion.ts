@@ -2,9 +2,9 @@
 // beats). All untuned: `pitch` makes the drum bigger or smaller. Drums with a skin or a shell are struck recipes
 // (so they follow the material, as a drum made of something else would); the noise-only ones (hats, shaker, clap)
 // are textures, which render as written whatever the material.
-import { struck, texture, type Entry } from './kit';
+import { family, struck, texture, type Entry } from './kit';
 
-export const percussion: Record<string, Entry> = {
+export const percussion: Record<string, Entry> = family({
   // A kick drum: a big loose skin hit by a felt beater. The skin's pitch drops fast as the first big push relaxes
   // (the "boom" sweeping down), with the beater's click on top so it is heard on small speakers.
   kick: struck(
@@ -221,4 +221,4 @@ export const percussion: Record<string, Entry> = {
     'a light, bouncy beat: steps of a playful rhythm, a friendly turn in a game, a step in a beat maker',
     { intensity: 0.6 },
   ),
-};
+});

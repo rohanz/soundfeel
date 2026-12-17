@@ -1,14 +1,14 @@
 // Messages: chat and calls. Soft rounded tones from the small voice synth in game.ts, tuned to the site's key from
 // `note`, plus one struck recipe (typing). Distinct from the core's send (a swish) and notify (two bells): these
 // are for a conversation already open, where something lighter fits.
-import { k, struck, type Entry } from './kit';
+import { family, k, struck, type Entry } from './kit';
 import { synth } from './game';
 
 const M = 'messages' as const;
 // A rounded tone: a sine with a whisper of 2nd and 3rd harmonics, so `tone` has something to brighten.
 const ROUND = [1, 0.12, 0.05];
 
-export const messages: Record<string, Entry> = {
+export const messages: Record<string, Entry> = family({
   // Two soft bubbly notes a third apart, each bending up into pitch as a water drop does.
   incoming: synth(
     M,
@@ -107,4 +107,4 @@ export const messages: Record<string, Entry> = {
       { at: 0, dur: 0.35, f: n(5) * 1.4, to: n(5), glide: 0.15, wave: [1, 0.5, 0.3, 0.2, 0.1], vib: [14, 150, 0.15], t60: 0.35, attack: 0.002 },
     ],
   ),
-};
+});

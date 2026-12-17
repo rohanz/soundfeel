@@ -43,8 +43,7 @@ export type Family = 'mechanical' | 'chime' | 'swell' | 'cue';
 export type RenderContext = { key: Scale; material: Material; sampleRate: number; seed: number };
 
 export type SoundDef = {
-  /** The core's families; the catalogue's sounds carry their own family names. */
-  family: Family | (string & {});
+  family: Family;
   /** What it sounds like, in one line. */
   about: string;
   /** When to use it, in one line. */
@@ -58,6 +57,15 @@ export type SoundDef = {
   defaults?: Partial<Feel>;
   render(options: PlayOptions, context: RenderContext): Float32Array;
 };
+
+/**
+ * Any sound the registry holds: a core SoundDef, or a catalogue sound, which carries its catalogue family's name
+ * instead (soundfeel/more). Kept apart from SoundDef so the core's `family` stays its four names.
+ */
+export type AnySound = Omit<SoundDef, 'family'> & { family: string };
+
+// The definitions guard() (below) has already wrapped. Declared here, before the palette is built and guarded.
+const GUARDED = new WeakSet<object>();
 
 // Registers: the lowest Hz that degree 1 may sit at, per kind of sound (see keyNote).
 export const TINE_LOW = 698.46; // F5, so the tine's designed pitch (C6) is its degree 1 in C
@@ -127,8 +135,9 @@ export function mechanical(recipe: Recipe, use: string, feel: Partial<Feel> = {}
       const intensity = clamp01(o.intensity ?? base.intensity) * (o.off ? OFF_SOFTER : 1);
       // The off version is softer through intensity (which also dulls it), so level is not lowered again here.
       const feel = { ...base, size, intensity, tone: base.tone * toneOf(o), ring: base.ring * ringOf(o) };
-      const made = madeOf(recipe, c.material);
-      const gain = Math.max(0, o.level ?? 1) * peakKept(made, c.material, feel, c.sampleRate);
+      const material = recipe.material ?? c.material; // a recipe with its own material keeps it (Recipe.material)
+      const made = madeOf(recipe, material);
+      const gain = Math.max(0, o.level ?? 1) * peakKept(made, material, feel, c.sampleRate);
       return scaleBy(render(made, feel, c.seed, c.sampleRate), gain);
     },
   };
@@ -300,8 +309,12 @@ function guardAll<T extends Record<string, SoundDef>>(palette: T): T {
 }
 
 // Wraps a sound's render so options and context are checked first (limits.ts): the one boundary for numbers and
-// for the material, and the one place the ceiling is applied to what comes out.
-function guard(def: SoundDef): SoundDef {
+// for the material, and the one place the ceiling is applied to what comes out. Idempotent: a definition is wrapped
+// once, however many entry points guard it (the catalogue guards its definitions as it makes them, and register
+// guards whatever it is given, so a definition is guarded whichever bundle or import order made it).
+export function guard<T extends AnySound>(def: T): T {
+  if (GUARDED.has(def)) return def;
+  GUARDED.add(def);
   const render = def.render;
   def.render = (options, context) =>
     ceiling(
@@ -344,18 +357,23 @@ const own = (o: object, name: string) => Object.prototype.hasOwnProperty.call(o,
  * is clamped (see llms.txt, Recipes).
  */
 export function define(name: string, recipe: Recipe, defaults: Partial<Feel> = {}): void {
-  if (own(sounds, name)) throw new Error(`"${name}" is a built-in sound; give yours another name.`);
+  // The catalogue's names too, once imported: replacing one would make play('latch') differ from allSounds.latch.
+  if (own(sounds, name) || catalogue.has(name)) throw new Error(`"${name}" is a built-in sound; give yours another name.`);
   const checked = checkRecipe(recipe);
+  if (checked.material !== undefined) checkMaterial(checked.material);
   custom[name] = guard(mechanical(checked, checked.about, checkFeel(defaults)));
 }
 
 // The extended catalogue's sounds, added by `register` when soundfeel/more is imported. A Map, like `custom`, so only
 // real names are found.
-const catalogue = new Map<string, SoundDef>();
+const catalogue = new Map<string, AnySound>();
 
 /** Adds a catalogue sound (soundfeel/more). A name that is already a sound is refused, so the core never changes. */
-export function register(name: string, def: SoundDef): void {
+export function register(name: string, def: AnySound): void {
   if (own(sounds, name) || catalogue.has(name)) throw new Error(`"${name}" is already a sound.`);
+  // A sound the site defined before importing the catalogue later (a dynamic import) keeps playing as defined;
+  // say so, since allSounds will describe the catalogue's.
+  if (custom[name]) console.warn(`[soundfeel] "${name}" is defined by the site and also a catalogue sound; play('${name}') keeps the site's.`);
   catalogue.set(name, guard(def));
 }
 
@@ -363,7 +381,7 @@ export function register(name: string, def: SoundDef): void {
 export const registered = (name: string) => catalogue.has(name);
 
 /** The sound with this name, built-in, defined or from the catalogue, or undefined. Only names that really are sounds. */
-export function lookup(name: string): SoundDef | undefined {
+export function lookup(name: string): AnySound | undefined {
   return custom[name] ?? (own(sounds, name) ? (sounds as Record<string, SoundDef>)[name] : catalogue.get(name));
 }
 

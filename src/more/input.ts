@@ -1,7 +1,7 @@
 // Input: feedback while filling in a form or typing. Keys, paste and the limit bell are struck recipes (so they
 // follow the material); valid, invalid and focus are small soft tones (renderers below); clear is a texture.
 // The helpers for custom renders (drive, finish) live in navigation.ts.
-import { k, struck, texture, type Entry } from './kit';
+import { family, k, struck, texture, type Entry } from './kit';
 import { drive, finish } from './navigation';
 
 const { CHIME_LOW, TINE_LOW } = k.registers;
@@ -25,7 +25,7 @@ function softNote(f: number, ms: number, bright: number, attackMs: number, sr: n
   return out;
 }
 
-export const input: Record<string, Entry> = {
+export const input: Record<string, Entry> = family({
   // A soft key on a touch keyboard, made to feel physical: a rubber dome pressed down (a long, soft contact on a
   // small plastic key cap: a low "thock" with a little top), then the cap springing back up a moment later with a
   // much lighter tick. Two events with a real gap: down and up.
@@ -201,4 +201,4 @@ export const input: Record<string, Entry> = {
     },
     'clearing a field: the text box emptied, a search reset, a signature pad wiped',
   ),
-};
+});

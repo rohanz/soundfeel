@@ -53,6 +53,12 @@ export type Recipe = {
    * sound derived from a built-in one stays in its octave.
    */
   low?: number;
+  /**
+   * A material this sound always renders in, whatever the site's (the catalogue's textures are noise grains, written
+   * for plastic: paper does not become metal). Leave it out to follow the site's material, as the mechanical sounds
+   * do. recipeOf() includes it, so a sound derived from a texture behaves as the texture does.
+   */
+  material?: string;
   parts: Part[];
 };
 
