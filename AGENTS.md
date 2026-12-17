@@ -213,8 +213,11 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   earlier version recursed forever on nested `display: contents`): `hiddenAround()` walks up from the element to the
   root (aria-hidden, inert, visibility, display none, opacity 0, content-visibility hidden around it, a closed
   details, clip or clip-path to nothing, a box of 1 px or less that hides its overflow, on any of them);
-  `rendersSomething()` measures the element, or for one with no box (`display: contents`) or a tiny box with overflow
-  visible its content with a Range, and rejects one under 2 px or left of or above the page. Only reads: a whole
+  `rendersSomething()` measures the element's box, or for one with no box (`display: contents`) or a tiny box with
+  overflow visible walks down its content (`contentShows()`): direct text with a box, or a descendant its own style
+  does not hide (`hidesItself()`, the per-element checks both walks share, plus visibility) with a box; stops at the
+  first that shows, at most 8 levels and 200 nodes, past which it answers shown. A box under 2 px or left of or
+  above the page does not count. Only reads: a whole
   observer batch (a burst of mutations arrives as one) forces at most one layout, plus one after each sound-switch
   `aria-pressed` write (`reflect`). A box is read only for an element that clips. Each case is in e2e/auto.spec.ts.
   Known route-announcer names are a backstop only (`ANNOUNCERS`). Showing an existing hidden dialog with CSS does not
@@ -222,6 +225,10 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   `data-sound-change` or `play('bloom')`.
 - **The observer never loses a batch**: each record, each state change and each announcement is answered inside its
   own try, so one that throws (a page's broken element) is warned about and the rest still sound.
+- **No sound is silent at its dial ends**: a struck recipe with no noise (`renderRaw` in strike.ts) or a texture
+  with no noise grains (`grainy` in textures.ts) whose every component would be past 0.45 of the rate at this size
+  (a small part at a low rate) is made larger by octaves until its lowest fits; anything that would sound already
+  is untouched. `test/audible.test.ts` renders every sound at pitch and tone at both ends at all six rates.
 - **Slow renders are kept** (`rendered()` in page.ts): a play whose render took over 16 ms is kept, the last 8, keyed
   by sound (and its definition), checked options, key, material and rate, and played again (a copy) for the same;
   the seed is ignored for those. At 48 kHz that is drone, warmpad, achievement, poweron, airpad and gameover (llms.txt
@@ -345,7 +352,7 @@ made under the old name and still say `detent` there; they are not part of the p
   Safari, iOS and Android touch gestures have not been tried.
   WebKit can reopen a context after `close()` if a `resume()` was pending; `engine.close()` closes it again
   (the destroy test waits for every context to read closed).
-- Size: about 15.2 KB gzipped for the core (14.9 KB before review round 5; 14.7 KB before round 4; 13.3 KB before review round 3's folding and automatic-mode fixes; 12.8 KB before the catalogue round; 8.3 KB before automatic mode,
+- Size: about 15.4 KB gzipped for the core (15.2 KB before review round 6; 14.9 KB before round 5; 14.7 KB before round 4; 13.3 KB before review round 3's folding and automatic-mode fixes; 12.8 KB before the catalogue round; 8.3 KB before automatic mode,
   materials and the six new sounds; 11 KB before the boundary checks and debug log). The whole catalogue adds
   26.5 KB minified and gzipped (`soundfeel.more.min.js`), only when imported; one family is 1 to 9 KB
   (`dist/more/<family>.js`; sequences is the largest because it carries the instruments it plays).

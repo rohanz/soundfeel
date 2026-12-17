@@ -430,36 +430,74 @@ function hiddenAround(el: Element, root: Node): boolean {
   if (getComputedStyle(el).visibility !== 'visible') return true; // inherited: covers everything around it
   for (let at: Element | null = el; at; at = at === root ? null : at.parentElement) {
     const style = getComputedStyle(at);
-    if (style.display === 'none' || style.opacity === '0') return true;
+    if (hidesItself(at, style)) return true;
     if (at !== el && style.contentVisibility === 'hidden') return true;
     if (at !== el && at.localName === 'details' && !(at as HTMLDetailsElement).open && !el.closest('summary')) return true;
-    const inset = /^inset\((\d+(?:\.\d+)?)%\)$/.exec(style.clipPath);
-    if (inset && Number(inset[1]) >= 50) return true;
-    const rect = /^rect\((-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px\)$/.exec(style.clip);
-    if (rect) {
-      const [top, right, bottom, left] = rect.slice(1).map(Number);
-      if (right - left <= 1 || bottom - top <= 1) return true;
-    }
-    if (style.display !== 'contents' && (style.overflowX !== 'visible' || style.overflowY !== 'visible')) {
-      const box = at.getBoundingClientRect();
-      if (box.width <= 1 || box.height <= 1) return true;
-    }
   }
   return false;
 }
 
-// Whether `el` puts something on the page: a box over 1 px each way, not left of or above the page (where no
-// scrolling reaches: the off-screen hiding pattern). An element with no box of its own (display: contents), or a box
-// of 1 px or less that lets its content overflow, is measured by its content (a Range over it: descendants and text).
+// What one element's own style does to it and everything in it, the same looking up (hiddenAround) or down
+// (contentShows): not rendered (display: none), transparent (opacity 0), or clipped to nothing (clip-path
+// inset(50%) or more, a clip rect of 1 px or less, or a box of 1 px or less that hides its overflow).
+function hidesItself(at: Element, style: CSSStyleDeclaration): boolean {
+  if (style.display === 'none' || style.opacity === '0') return true;
+  const inset = /^inset\((\d+(?:\.\d+)?)%\)$/.exec(style.clipPath);
+  if (inset && Number(inset[1]) >= 50) return true;
+  const rect = /^rect\((-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px\)$/.exec(style.clip);
+  if (rect) {
+    const [top, right, bottom, left] = rect.slice(1).map(Number);
+    if (right - left <= 1 || bottom - top <= 1) return true;
+  }
+  if (style.display !== 'contents' && (style.overflowX !== 'visible' || style.overflowY !== 'visible')) {
+    const box = at.getBoundingClientRect();
+    if (box.width <= 1 || box.height <= 1) return true;
+  }
+  return false;
+}
+
+// A box that puts something on the page: over 1 px each way, and not left of or above the page (where no
+// scrolling reaches: the off-screen hiding pattern).
+const onPage = (box: DOMRect) => box.width > 1 && box.height > 1 && box.right + scrollX > 0 && box.bottom + scrollY > 0;
+
+// Whether `el` puts something on the page: its own box, or for an element with no box of its own (display:
+// contents) or a box of 1 px or less that lets its content overflow, its content (contentShows).
 function rendersSomething(el: Element): boolean {
   const style = getComputedStyle(el);
-  let box = el.getBoundingClientRect();
-  if (style.display === 'contents' || ((box.width <= 1 || box.height <= 1) && style.overflowX === 'visible' && style.overflowY === 'visible')) {
-    const content = document.createRange();
-    content.selectNodeContents(el);
-    box = content.getBoundingClientRect();
+  const box = el.getBoundingClientRect();
+  if (style.display === 'contents' || ((box.width <= 1 || box.height <= 1) && style.overflowX === 'visible' && style.overflowY === 'visible'))
+    return contentShows(el, { left: CONTENT_LOOKS }, 0);
+  return onPage(box);
+}
+
+// Whether anything inside `el` shows, walking down only (never back up to a parent): text directly in it with a
+// box on the page, or an element in it that its own style does not hide (hidesItself, visibility,
+// content-visibility) and that has a box on the page, or (boxless, or tiny with overflow visible) content that
+// does. Stops at the first that shows. Bounded: CONTENT_DEPTH levels and CONTENT_LOOKS nodes in all; past either
+// it answers yes, as the Range over the content did before this walk (so a deep or huge tree sounds rather than
+// being silenced by a limit).
+const CONTENT_DEPTH = 8;
+const CONTENT_LOOKS = 200;
+function contentShows(el: Element, budget: { left: number }, depth: number): boolean {
+  if (depth > CONTENT_DEPTH) return true;
+  for (const node of el.childNodes) {
+    if (--budget.left < 0) return true;
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!node.textContent?.trim()) continue;
+      const text = document.createRange();
+      text.selectNodeContents(node);
+      if (onPage(text.getBoundingClientRect())) return true;
+      continue;
+    }
+    if (!(node instanceof Element)) continue;
+    const style = getComputedStyle(node);
+    if (style.visibility !== 'visible' || hidesItself(node, style)) continue;
+    const box = node.getBoundingClientRect();
+    if (style.display !== 'contents' && onPage(box)) return true;
+    const boxless = style.display === 'contents' || (style.overflowX === 'visible' && style.overflowY === 'visible');
+    if (boxless && style.contentVisibility !== 'hidden' && contentShows(node, budget, depth + 1)) return true;
   }
-  return box.width > 1 && box.height > 1 && box.right + scrollX > 0 && box.bottom + scrollY > 0;
+  return false;
 }
 
 // What can arrive already open, and what can leave while open (a <dialog> opened by its attribute included).

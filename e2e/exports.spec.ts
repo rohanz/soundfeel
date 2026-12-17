@@ -28,6 +28,7 @@ for (const first of entries) {
     test.skip(browserName !== 'chromium', 'Node only; once is enough');
     test.setTimeout(300000);
     const reference = await imported('soundfeel/more', ...FAMILIES.map((f) => `soundfeel/more/${f}`));
+    expect(Object.keys(reference.renders).length, 'every catalogue sound is compared').toBe(140);
     const pairs = entries.filter((e) => e !== first).flatMap((other) => [[first, other], [other, first]]);
     const seen = await Promise.all(pairs.map((pair) => imported(...pair)));
     for (const [i, s] of seen.entries()) {

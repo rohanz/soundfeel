@@ -19,11 +19,6 @@ for (const [s, m] of Object.entries(mods)) {
   else if (s.startsWith('soundfeel/more/') && s !== 'soundfeel/more/materials') for (const n of Object.keys(m[s.slice(15)])) brought.add(n);
 }
 const renders = {};
-for (const n of brought) {
-  try {
-    renders[n] = hash(core.renderSound(n, {}, { seed: 3 }));
-  } catch (e) {
-    renders[n] = `throws: ${e.message.slice(0, 40)}`;
-  }
-}
+// A render that throws ends this process with an error (failing the test), not a string every order could share.
+for (const n of brought) renders[n] = hash(core.renderSound(n, {}, { seed: 3 }));
 console.log(JSON.stringify({ oneCore: core.internals === min.internals && core.renderSound === min.renderSound, renders, materials: core.internals.allMaterials() }));

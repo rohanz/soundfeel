@@ -172,7 +172,7 @@ on it or around it); rendered (no `display: none` on it or around it, which also
 that lets its content overflow, its content's), not clipped to nothing (`clip`, `clip-path: inset(50%)`, or a box
 of 1 px or less that hides its overflow, on it or on any element around it), and not placed left of or above the
 page. An element with no box of its own (`display: contents`) is shown if something
-in it is. Below the fold, or scrolled away, still counts as shown.
+in it is: text, or an element not itself hidden in one of these ways. Below the fold, or scrolled away, still counts as shown.
 
 - `data-sound-hover="NAME"`: plays NAME as a mouse pointer arrives on the element. Moving within the element, or
   onto marked elements nested inside it, does not play again. Not on touch. The visitor scrolling under a still

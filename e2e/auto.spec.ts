@@ -700,6 +700,30 @@ test('what counts as shown: alerts and dialogs without a box of their own, or hi
     expect(await heard(page), label).toEqual(sounds ? ['error'] : []);
     await page.waitForTimeout(150);
   }
+  // Round 6: an element with no box of its own is judged by its content, walking down: hidden content is not shown.
+  // Each arrives with its content in, as an alert (announced on arrival) and as a dialog.
+  const content: [string, string, boolean][] = [
+    ['contents, opacity 0 child', '<div style="opacity:0">Hidden</div>', false],
+    ['contents, visibility hidden child', '<div style="visibility:hidden">Hidden</div>', false],
+    ['contents, display none child', '<div style="display:none">Hidden</div>', false],
+    ['contents, clipped child', '<div style="clip-path:inset(50%)">Hidden</div>', false],
+    ['contents, one hidden and one shown child', '<div style="opacity:0">Hidden</div><div>Shown</div>', true],
+    ['contents two deep, ending in a hidden child', '<div style="display:contents"><div style="opacity:0">Hidden</div></div>', false],
+  ];
+  for (const [role, name] of [['alert', 'error'], ['dialog', 'bloom']]) {
+    for (const [label, inner, sounds] of content) {
+      await page.evaluate(() => document.querySelector('#host')?.remove()); // a dialog removed folds: not counted
+      await page.waitForTimeout(100);
+      await page.evaluate(() => window.__heard.splice(0));
+      await page.evaluate(([r, h]) => {
+        document.querySelector('#main')!.insertAdjacentHTML('beforeend', `<div id="host"><div role="${r}" style="display:contents">${h}</div></div>`);
+      }, [role, inner]);
+      expect(await heard(page), `${role}: ${label}`).toEqual(sounds ? [name] : []);
+    }
+  }
+  await page.evaluate(() => document.querySelector('#host')?.remove());
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__heard.splice(0));
   // The same rule for a dialog arriving: one with no box of its own blooms by its content; one in a visually
   // hidden wrapper does not.
   await page.evaluate(() => document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<div style="clip-path:inset(50%)"><div role="dialog">Hidden</div></div>'));

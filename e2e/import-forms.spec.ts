@@ -20,6 +20,7 @@ for (const family of FAMILIES) {
     test.skip(browserName !== 'chromium', 'Node only; once is enough');
     test.setTimeout(300000);
     const [reference, ...others] = await Promise.all([form(family, 'more'), form(family, 'family', 'more'), form(family, 'more', 'family'), form(family, 'family')]);
+    expect(Object.keys(reference.renders).length, 'something is compared').toBeGreaterThan(0);
     for (const [i, result] of [reference, ...others].entries()) {
       for (const [name, same] of Object.entries(result.same)) expect(same, `form ${i}: ${name} exported is the registered one`).toBe(true);
       // Each label ends with where the render came from; all must equal soundfeel/more's renderSound.

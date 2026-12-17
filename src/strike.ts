@@ -172,17 +172,23 @@ function renderRaw(recipe: Recipe, feel: Feel, wobble: () => number, noiseRandom
   const drift = recipe.tuned ? 1 : vary(0.012);
   // A harder strike is a shorter contact, which is what makes it brighter.
   const contactScale = (1.35 - 0.7 * intensity) / feel.tone;
+  // A small part at a low rate can put every mode past 0.45 of the rate, where modes are left out: with no noise,
+  // nothing would sound (a clicker at pitch 4 at 8 kHz). Then it is made larger by octaves until its lowest mode
+  // fits (with room for the per-hit drift). A recipe with any mode that fits, or with noise, is untouched.
+  let size = feel.size;
+  const lowest = Math.min(...recipe.parts.flatMap((p) => p.modes.map((m) => m.f)));
+  if (!recipe.parts.some((p) => p.noise) && lowest > 0 && lowest < Infinity) while (lowest * size * 1.03 >= 0.45 * sr) size /= 2;
 
   const plans = recipe.parts.map((part) => {
     const at = Math.max(0, part.at + (wobble() * 2 - 1) * (part.jitter ?? 0));
     const contactMs = part.contactMs * contactScale * vary(0.12);
     const modes = part.modes.map((m) => ({
       ...m,
-      f: m.f * feel.size * drift * (recipe.tuned ? 1 : vary(0.008)),
+      f: m.f * size * drift * (recipe.tuned ? 1 : vary(0.008)),
       ms: m.ms * feel.ring * vary(0.08),
       g: m.g * vary(0.12),
     }));
-    const noise = part.noise && { ...part.noise, ms: part.noise.ms * feel.ring, f: part.noise.f * feel.size * vary(0.05) };
+    const noise = part.noise && { ...part.noise, ms: part.noise.ms * feel.ring, f: part.noise.f * size * vary(0.05) };
     const longest = Math.max(0, ...modes.map((m) => m.ms), noise ? noise.attackMs + noise.ms : 0);
     return { at, contactMs, modes, noise, g: part.g, end: at + contactMs + longest };
   });

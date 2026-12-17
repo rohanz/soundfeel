@@ -18,15 +18,13 @@ const names = Object.keys(mods.more ? mods.more.catalogue[family] : mods.family[
 const OPTIONS = [{}, { note: 25 }, { note: -21, seconds: 2, ring: 3 }, { level: 100 }, { seconds: 3, ring: 3 }, { pitch: 4, tone: 3, intensity: 1, note: 29 }];
 const KEYS = [['C major', { tonic: 0, steps: [0, 2, 4, 5, 7, 9, 11] }], [{ tonic: 'C', scale: [0] }, { tonic: 0, steps: [0] }]];
 const RATES = [8000, 48000];
+// No render may throw (every option here is clamped, not refused): an exception ends this process with an error,
+// which fails the test, rather than becoming a string every form could share.
 const hash = (f) => {
-  try {
-    const s = f();
-    let h = 2166136261;
-    for (const b of new Uint8Array(s.buffer, s.byteOffset, s.byteLength)) h = Math.imul(h ^ b, 16777619);
-    return `${s.length}:${h >>> 0}`;
-  } catch (e) {
-    return `throws: ${e.message}`;
-  }
+  const s = f();
+  let h = 2166136261;
+  for (const b of new Uint8Array(s.buffer, s.byteOffset, s.byteLength)) h = Math.imul(h ^ b, 16777619);
+  return `${s.length}:${h >>> 0}`;
 };
 const out = { renders: {}, same: {} };
 for (const name of names) {
