@@ -88,6 +88,30 @@ export function keyNote(key: Key, degree: number, low = 466.16): number {
 }
 
 /** keyNote for a key already resolved. */
+/** The lowest a played note's fundamental may be (Hz); below it a note moves up by octaves. */
+export const LOWEST_HZ = 20;
+/**
+ * The highest, as a share of the sample rate: under the point (0.45) where partials are dropped as too near Nyquist,
+ * and low enough for the shortest string the catalogue's plucked string can tune (2.6 samples per period, 0.385).
+ */
+export const HIGHEST_SHARE = 0.38;
+/** And never above hearing, whatever the rate (at 96 and 192 kHz the share alone would allow ultrasound). */
+export const HIGHEST_HZ = 20000;
+/**
+ * A note's frequency moved by whole octaves (so it stays in the key) into what can be played at this sample rate:
+ * LOWEST_HZ to HIGHEST_SHARE of the rate (at most HIGHEST_HZ). A degree within the limits can still be far outside (note -21 in a one-note
+ * scale is 21 octaves down; note 29 is above Nyquist at 8 kHz). Used for tuned recipes and every catalogue note; the
+ * core's chimes, swells and cues keep their own handling (they drop what is above Nyquist), unchanged since 0.1.0.
+ * A note already inside is returned as it is, so the designed sounds are untouched.
+ */
+export function playable(f: number, sr: number): number {
+  const top = Math.min(HIGHEST_SHARE * sr, HIGHEST_HZ);
+  if (!(f > 0 && f < Infinity)) return LOWEST_HZ; // unreachable from checked options; the loops below must end
+  while (f < LOWEST_HZ) f *= 2;
+  while (f > top) f /= 2;
+  return f;
+}
+
 export function noteIn(scale: Scale, degree: number, low: number): number {
   return midiHz(lowestAbove(scale.tonic, low) + semitones(scale, degree));
 }

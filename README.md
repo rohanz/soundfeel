@@ -24,7 +24,9 @@ npm install soundfeel
 
 Or, without a build step, copy `dist/soundfeel.min.js` (one file, no imports, with its licence in the first line;
 copy `LICENSE` beside it too) into your site and import it from a module script, served over http(s): browsers do
-not load module scripts from `file://`. With a bundler, `import { init } from 'soundfeel/min'` is the same file.
+not load module scripts from `file://`. With a bundler, import `soundfeel`: `soundfeel/min` is kept for 0.1.0 code
+and is now the same module, so a site cannot end up with two copies. The minified file is for a plain module
+script only, never beside an import of `soundfeel`.
 
 ## Quick start
 
@@ -202,9 +204,11 @@ by family and with each sound's job, is at the end of `llms.txt`.
 ## Customising any sound
 
 Every built-in sound is customisable the same way: `level`, a size (`pitch`, or `note` in the site's key), and its
-character (`ring`, `tone`, `seconds`, `intensity`, material), per call, per attribute or once for the site in
-`init({ tuning })`. What each sound responds to is measured, and listed in a table in `llms.txt`. To make a new
-sound from a struck one, start from its recipe:
+character (`ring`, `tone`, `seconds`, `intensity`), per call, per attribute or once for the site in
+`init({ tuning })`. The material is not one of these: it is one setting for the whole site (`init({ material })` or
+`setMaterial()`), fixed for one sound by its recipe's `material`, or chosen for an offline render in `renderSound`'s
+last argument. What each sound responds to is measured, and listed in a table in `llms.txt`. To make a new sound
+from a struck one, start from its recipe:
 
 ```js
 import { define, recipeOf } from 'soundfeel';

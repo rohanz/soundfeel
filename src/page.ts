@@ -19,7 +19,7 @@
 // functions, so importing during server rendering is safe.
 import { changeChoice, DIALOG, hovers, inputChoice, LIVE, PRESS, pressClicks, stateChoice, URGENT, type Choice } from './auto';
 import { createEngine, type Engine, type PadVoice } from './engine';
-import { checkMaterial, type Material } from './materials';
+import { checkMaterial, type Material, type MaterialName } from './materials';
 import { chordIn, noteHz, parseKey, type Key, type Scale } from './music';
 import { checkChord, checkOptions, finite, OPTION_RANGES } from './limits';
 import { lookup, PAD_LOW, sounds, type PlayOptions, type SoundName } from './sounds';
@@ -40,7 +40,10 @@ export type InitOptions = {
   allow?: () => boolean;
   /** Sound ordinary links, buttons and controls by what they are, with no markup. Default true. */
   auto?: boolean;
-  /** What the mechanical sounds are made of. Default 'plastic' (the sounds as designed). */
+  /**
+   * What the mechanical sounds are made of. Default 'plastic' (the sounds as designed). The type is the core's four,
+   * as in 0.1.0, so code reading it still switches over four; init() itself also takes a catalogue material's name.
+   */
   material?: Material;
   /**
    * Tuning by ear: default options per sound, used wherever that sound plays (attributes, automatic mode, play()),
@@ -83,7 +86,7 @@ type State = {
   auto: boolean;
   debug: boolean;
   tuning: Map<string, PlayOptions>; // a Map, so a sound name like "__proto__" or "constructor" is only a name
-  material: Material;
+  material: MaterialName;
   answeredAt: number; // when an automatic state, open/close or outcome sound last played (for ONE_ANSWER_MS)
   playedAt: number; // when play() was last asked for any sound (for the automatic click, see the click handler)
   opened: WeakSet<Element>; // dialogs that bloomed as they were added, so they fold as they go
@@ -202,22 +205,19 @@ function near(el: Element, selector: string): Element | null {
 // The element's own modifiers: every number option of play() as data-sound-<option> (note, pitch, intensity, level,
 // ring, tone, seconds, wet). They apply to automatic sounds as well, so data-sound-pitch="1.3" makes an automatic
 // link's hover smaller without taking it out of automatic mode.
+/**
+ * The play options an element may set as data-sound-* attributes, read as numbers. Every other option (a chord) is
+ * per call or in init({ tuning }) only, and the material is site-wide: test/docs-routes.test.ts holds the docs to this.
+ */
+export const ATTRIBUTE_OPTIONS = ['note', 'pitch', 'intensity', 'level', 'ring', 'tone', 'seconds', 'wet'] as const satisfies readonly (keyof PlayOptions)[];
+
 function modifiers(el: Element): PlayOptions {
   const number = (name: string) => {
     const v = el.getAttribute(`data-sound-${name}`);
     // An attribute that is not a finite number is ignored (so the sound plays as it would without it).
     return v === null || v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v);
   };
-  return {
-    note: number('note'),
-    pitch: number('pitch'),
-    intensity: number('intensity'),
-    level: number('level'),
-    ring: number('ring'),
-    tone: number('tone'),
-    seconds: number('seconds'),
-    wet: number('wet'),
-  };
+  return Object.fromEntries(ATTRIBUTE_OPTIONS.map((o) => [o, number(o)]));
 }
 
 function playFrom(el: Element, kind: keyof typeof DEFAULTS, off = false) {
@@ -349,7 +349,7 @@ function reflect(scope: Element | Document | undefined = s?.root) {
  * to start audio. Call it once, in the browser. Calling it again starts over
  * with the new options. On the server it does nothing.
  */
-export function init(options: InitOptions = {}): void {
+export function init(options: Omit<InitOptions, 'material'> & { material?: MaterialName } = {}): void {
   if (typeof window === 'undefined') return;
   destroy();
   const remember = options.remember ?? true;
@@ -601,7 +601,7 @@ export function setKey(key: Key): void {
 }
 
 /** Changes what the mechanical sounds are made of, for sounds played from now on. */
-export function setMaterial(material: Material): void {
+export function setMaterial(material: MaterialName): void {
   const checked = checkMaterial(material); // checked first, as setKey
   if (s) s.material = checked;
 }

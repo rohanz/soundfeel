@@ -4,7 +4,7 @@
 // The extended catalogue (src/more) gets the same table plus each sound's nearest neighbour by `distance`, and its
 // materials join the material tables.
 // Run with: npm run measure
-import { materials as coreMaterials, renderSound, sounds, type Material } from '../src/index';
+import { materials as coreMaterials, renderSound, sounds, type MaterialName } from '../src/index';
 import { catalogue, catalogueMaterials } from '../src/more/index';
 import { distance, profile, spectrum } from './spectrum';
 
@@ -14,7 +14,7 @@ const more = Object.assign({}, ...Object.values(catalogue));
 const SR = 48000;
 const db = (x: number) => (x > 0 ? (20 * Math.log10(x)).toFixed(1) : '-inf');
 
-function measure(name: string, material: Material = 'plastic') {
+function measure(name: string, material: MaterialName = 'plastic') {
   const def = sounds[name as keyof typeof sounds] ?? more[name];
   const peaks: number[] = [];
   let s: Float32Array = new Float32Array();

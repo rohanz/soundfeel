@@ -107,7 +107,7 @@ export function synth(
     wet,
     render(o, c: Context) {
       const i = o.intensity ?? i0;
-      const n = (degree: number) => k.noteIn(c.key, (o.note ?? 1) - 1 + degree, low);
+      const n = (degree: number) => k.noteIn(c.key, (o.note ?? 1) - 1 + degree, low, c.sampleRate);
       const list = build({ n, p: o.pitch ?? 1, secs: o.seconds ?? seconds, random: k.seeded(c.seed + 7) }, o);
       const bright = (o.tone ?? 1) * ((0.6 + 0.8 * i) / (0.6 + 0.8 * i0));
       const gain = (0.35 + 0.65 * i) / (0.35 + 0.65 * i0);

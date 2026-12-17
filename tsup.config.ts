@@ -7,11 +7,12 @@ const FAMILY_ENTRIES = readdirSync('src/more/families').map((f) => f.replace(/\.
 
 // The core, two builds of the same entry, both single-file ESM with no imports:
 // - dist/index.js (+ index.d.ts): for bundlers; readable, tree-shakeable.
-// - dist/soundfeel.min.js: the same, minified, for a plain <script type="module">.
+// - dist/soundfeel.min.js: the same, minified, for a plain <script type="module">. Not a package export (the
+//   `./min` export maps to index.js): imported beside `soundfeel` it would be a second core.
 // The extended catalogue (src/more), two builds that import the core file beside them instead of carrying a copy,
 // so both share one instance (one registry, one engine):
 // - dist/more.js (+ more.d.ts), importing ./index.js: `import 'soundfeel/more'`.
-// - dist/soundfeel.more.min.js, importing ./soundfeel.min.js: copied beside it for a plain module script.
+// - dist/soundfeel.more.min.js, importing ./soundfeel.min.js: copied beside it for a plain module script. Not exported.
 // No clean: each build overwrites its files in place, so a demo page open during a rebuild never finds dist missing.
 const core = (file: string): Plugin => ({
   name: 'core-external',

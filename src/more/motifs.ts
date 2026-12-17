@@ -24,7 +24,7 @@ function fadeOut(s: Float32Array, sr: number): Float32Array {
 function voice(low: number, partials: [number, number, number][], attack: number, tremolo = 0, bend = 1) {
   return (o: PlayOptions, c: Context): Float32Array => {
     const sr = c.sampleRate;
-    const f = k.noteIn(c.key, o.note ?? 1, low);
+    const f = k.noteIn(c.key, o.note ?? 1, low, c.sampleRate);
     const i = clamp01(o.intensity ?? 0.5);
     const ring = o.ring ?? 1;
     const out = new Float32Array(Math.round(Math.min(1.9, Math.max(...partials.map((p) => p[2])) * ring) * sr));
@@ -64,7 +64,7 @@ const vibes = voice(CHIME_LOW / 2, [[1, 1, 1.1], [4, 0.22, 0.25], [9.9, 0.05, 0.
 function horn(hold: number) {
   return (o: PlayOptions, c: Context): Float32Array => {
     const sr = c.sampleRate;
-    const f = k.noteIn(c.key, o.note ?? 1, GLIDE_LOW);
+    const f = k.noteIn(c.key, o.note ?? 1, GLIDE_LOW, c.sampleRate);
     const i = clamp01(o.intensity ?? 0.5);
     const length = Math.round((hold + 0.12 * (o.ring ?? 1)) * sr);
     const out = new Float32Array(length);
@@ -93,7 +93,9 @@ function epiano(f: number, i: number, tone: number, ring: number, sr: number): F
   const out = new Float32Array(Math.round(Math.min(1.9, 0.6 * ring) * sr));
   if (f >= 0.45 * sr) return out;
   const w = (2 * Math.PI * f) / sr;
-  const depth = 1.6 * tone * (0.4 + i);
+  // FM spreads the note into sidebands about (index + 1) notes wide: the index is held to what stays under Nyquist
+  // (far above the designed depth at the designed notes, so they are untouched).
+  const depth = Math.min(1.6 * tone * (0.4 + i), Math.max(0, (0.45 * sr) / f - 1));
   for (let n = 0; n < out.length; n++) {
     const t = n / sr;
     const index = depth * Math.exp(-t / 0.05);
@@ -207,7 +209,7 @@ export const motifs: Record<string, Entry> = family({
     wet: 0.3,
     render(o, c) {
       const i = clamp01(o.intensity ?? 0.5);
-      const notes = k.chordIn(c.key, o.note ?? 1, CHORD_LOW, 4);
+      const notes = k.chordIn(c.key, o.note ?? 1, CHORD_LOW, 4, c.sampleRate);
       const parts = notes.map((f, j) => ({ at: 0.006 * j, samples: epiano(f, i, o.tone ?? 1, o.ring ?? 1, c.sampleRate) }));
       const out = fadeOut(k.mix(parts, c.sampleRate), c.sampleRate);
       return peakTo(out, 0.1 * (0.4 + 0.6 * i) / 0.7 * k.levelOf(o));

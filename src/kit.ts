@@ -6,16 +6,16 @@
 // sites, and it may change in any version (the catalogue ships in the same package, so it always matches).
 // Everything here is already in the core bundle; the object itself costs a few bytes.
 import { addMaterial, allMaterials } from './materials';
-import { chordIn, noteHz, noteIn } from './music';
+import { chordIn, noteHz, noteIn, playable } from './music';
 import { recipes } from './recipes';
-import { CHIME_LOW, CHORD_LOW, GLIDE_LOW, guard, levelOf, lookup, mechanical, mix, PAD_LOW, register, registered, scaleBy, sounds, TINE_LOW } from './sounds';
+import { catalogued, CHIME_LOW, CHORD_LOW, GLIDE_LOW, guard, levelOf, mechanical, mix, PAD_LOW, register, registered, scaleBy, sounds, TINE_LOW } from './sounds';
 import { DEFAULT_FEEL, render, seeded } from './strike';
 import { renderBell, renderBloom, renderFold, renderGlide, renderTinkle } from './tones';
 
 export const internals = {
   register,
   registered,
-  lookup,
+  catalogued,
   guard,
   addMaterial,
   allMaterials,
@@ -25,6 +25,7 @@ export const internals = {
   noteIn,
   chordIn,
   noteHz,
+  playable,
   mix,
   scaleBy,
   levelOf,

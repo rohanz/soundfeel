@@ -31,7 +31,8 @@ Find out, from the code:
 2. Is there a mood or key in mind? If not, propose one: a major key feels bright and open, a minor key calmer and
    darker. Default to 'C major' (or 'A minor' for a quiet, dark-toned site): the key matters less than one key
    for the whole site. The default material, `plastic`, suits most sites; `wood`, `metal` or `glass` where
-   the site's look calls for it. One for the whole site.
+   the site's look calls for it. One for the whole site, set in `init({ material })` (or `setMaterial()`): there is
+   no per-call or per-attribute material.
 3. Should phones get sound? (Touch has no hover, so they would hear presses only.) And should reduced-motion
    visitors get silence? Both are their call; the library does neither by itself.
 

@@ -4,25 +4,21 @@ import { internals } from '../index';
 import type { Recipe } from '../strike';
 import type { PlayOptions, SoundDef } from '../sounds';
 
-// A note's frequency, moved by whole octaves into LOWEST_HZ..HIGHEST_HZ. A degree within the limits can still be far
-// out of the audible range (note -21 in a one-note scale is 21 octaves down), and several catalogue renderers do work
-// or allocate in proportion to the period (a plucked string's delay line). Moving by octaves keeps it in the key.
-// Every catalogue sound at its defaults is far inside, so this changes nothing there.
-export const LOWEST_HZ = 20;
-export const HIGHEST_HZ = 16000;
-export const audible = (f: number) => {
-  if (!(f > 0 && f < Infinity)) return LOWEST_HZ; // unreachable from checked options; a loop below must end
-  while (f < LOWEST_HZ) f *= 2;
-  while (f > HIGHEST_HZ) f /= 2;
-  return f;
-};
-// The catalogue reaches the core only through `k`, so its notes are bounded here, once, for every renderer.
+// The catalogue reaches the core only through `k`, so its notes are made playable here, once, for every renderer:
+// moved by octaves into 20 Hz to 0.38 of the sample rate (at most 20 kHz) (the core's `playable`; tuned recipes get the same in the
+// core's mechanical()). Each takes the sample rate in use, so a renderer cannot forget it. A renderer that makes
+// partials above its note drops each one at or above NYQUIST of the rate (see `fits`).
 export const k = {
   ...internals,
-  noteIn: (...a: Parameters<typeof internals.noteIn>) => audible(internals.noteIn(...a)),
-  chordIn: (...a: Parameters<typeof internals.chordIn>) => internals.chordIn(...a).map(audible),
-  noteHz: (name: string) => audible(internals.noteHz(name)),
+  noteIn: (key: Context['key'], degree: number, low: number, sr: number) => internals.playable(internals.noteIn(key, degree, low), sr),
+  chordIn: (key: Context['key'], degree: number, low: number, size: number, sr: number) =>
+    internals.chordIn(key, degree, low, size).map((f) => internals.playable(f, sr)),
+  noteHz: (name: string, sr: number) => internals.playable(internals.noteHz(name), sr),
 };
+/** The share of the sample rate a partial must stay under (the core drops struck modes there too). */
+export const NYQUIST = 0.45;
+/** Whether a partial at f Hz can be rendered cleanly at this sample rate. */
+export const fits = (f: number, sr: number) => f < NYQUIST * sr;
 export type { PlayOptions, Recipe, SoundDef };
 type Context = Parameters<SoundDef['render']>[1];
 
@@ -163,6 +159,6 @@ export function family<T extends Record<string, Entry>>(entries: T): T {
 export function registerAll(entries: Record<string, Entry>): void {
   for (const [name, def] of Object.entries(entries)) {
     if (!k.registered(name)) k.register(name, def);
-    entries[name] = k.lookup(name) as Entry;
+    entries[name] = k.catalogued(name) as Entry; // the catalogue's, even if the site defined the name first
   }
 }

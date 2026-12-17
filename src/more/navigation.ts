@@ -238,7 +238,7 @@ export const navigation: Record<string, Entry> = family({
     level: 0.1,
     wet: 0,
     render(o, c) {
-      const f = k.noteIn(c.key, o.note ?? 1, GLIDE_LOW);
+      const f = k.noteIn(c.key, o.note ?? 1, GLIDE_LOW, c.sampleRate);
       const bright = (o.tone ?? 1) * (0.6 + 0.8 * clamp01(o.intensity ?? 0.5));
       const env = (t: number) => Math.sin(Math.PI * Math.min(1, t / 0.7) * 0.5) ** 2 * (t < 0.7 ? 1 : ((1 - t) / 0.3) ** 1.5);
       const s = opening(f, o.seconds ?? 0.3, c.sampleRate, 0.25, 2.6 * bright, env);
@@ -256,7 +256,7 @@ export const navigation: Record<string, Entry> = family({
     level: 0.078,
     wet: 0,
     render(o, c) {
-      const f = k.noteIn(c.key, o.note ?? 1, GLIDE_LOW);
+      const f = k.noteIn(c.key, o.note ?? 1, GLIDE_LOW, c.sampleRate);
       const sr = c.sampleRate;
       const seconds = o.seconds ?? 0.26;
       const bright = (o.tone ?? 1) * (0.6 + 0.8 * clamp01(o.intensity ?? 0.5));

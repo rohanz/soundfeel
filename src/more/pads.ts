@@ -67,7 +67,7 @@ const lengthOf = (o: PlayOptions, c: Context, standard: number) => Math.max(2, M
 const releaseOf = (o: PlayOptions, standard: number) => Math.min(0.85, Math.max(0.1, standard * (o.ring ?? 1)));
 /** The pad's chord: the `chord` option as written (moved by `octave`), else the chord on `note` in the key. */
 const chordOf = (o: PlayOptions, c: Context, low: number, size: number, octave = 1) =>
-  o.chord?.length ? o.chord.map((n) => k.noteHz(n) * octave) : k.chordIn(c.key, o.note ?? 1, low, size);
+  o.chord?.length ? o.chord.map((n) => k.playable(k.noteHz(n, c.sampleRate) * octave, c.sampleRate)) : k.chordIn(c.key, o.note ?? 1, low, size, c.sampleRate);
 
 export const pads: Record<string, Entry> = family({
   // Each chord note is a soft saw-like stack of harmonics (falling off fast, so warm, not buzzy), doubled a few
@@ -163,7 +163,7 @@ export const pads: Record<string, Entry> = family({
       const random = k.seeded(c.seed);
       const sr = c.sampleRate;
       const out = new Float32Array(lengthOf(o, c, 1.7));
-      const root = o.chord?.length ? k.noteHz(o.chord[0]) : k.noteIn(c.key, o.note ?? 1, PAD_LOW);
+      const root = o.chord?.length ? k.noteHz(o.chord[0], c.sampleRate) : k.noteIn(c.key, o.note ?? 1, PAD_LOW, c.sampleRate);
       const top = 6 + 8 * (o.tone ?? 1) * (0.5 + i); // how far up the harmonics the bright spot travels
       for (const [ratio, g] of [[1, 1], [1.5, 0.5], [2, 0.4]]) {
         for (let h = 1; h <= 16; h++) {

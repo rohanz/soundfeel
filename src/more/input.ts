@@ -89,8 +89,8 @@ export const input: Record<string, Entry> = family({
       const bright = (o.tone ?? 1) * (0.5 + clamp01(o.intensity ?? 0.5));
       const ring = o.ring ?? 1;
       const notes = [
-        { at: 0, samples: k.scaleBy(softNote(k.noteIn(c.key, d + 2, CHIME_LOW), 160 * ring, bright, 4, sr), 0.6) },
-        { at: 0.075, samples: softNote(k.noteIn(c.key, d + 4, CHIME_LOW), 320 * ring, bright, 4, sr) },
+        { at: 0, samples: k.scaleBy(softNote(k.noteIn(c.key, d + 2, CHIME_LOW, c.sampleRate), 160 * ring, bright, 4, sr), 0.6) },
+        { at: 0.075, samples: softNote(k.noteIn(c.key, d + 4, CHIME_LOW, c.sampleRate), 320 * ring, bright, 4, sr) },
       ];
       return finish(k.mix(notes, sr), 0.07 * drive(o, 0.5) * k.levelOf(o), sr);
     },
@@ -156,7 +156,7 @@ export const input: Record<string, Entry> = family({
     wet: 0.2,
     render(o, c) {
       const sr = c.sampleRate;
-      const f = k.noteIn(c.key, o.note ?? 1, TINE_LOW);
+      const f = k.noteIn(c.key, o.note ?? 1, TINE_LOW, c.sampleRate);
       const bright = (o.tone ?? 1) * (0.3 + 0.7 * clamp01(o.intensity ?? 0.5));
       return finish(softNote(f, 130 * (o.ring ?? 1), bright, 18, sr), 0.04 * drive(o, 0.5) * k.levelOf(o), sr);
     },

@@ -5,10 +5,10 @@
 // Default settings were chosen by ear with these sounds playing alongside each
 // other. Keep them unless re-auditioned.
 import { checkFeel, checkOptions, checkRecipe, finite } from './limits';
-import { checkMaterial, madeOf, type Material } from './materials';
+import { checkMaterial, madeOf, type MaterialName } from './materials';
 import { recipes } from './recipes';
 import { DEFAULT_FEEL, peak, render, type Feel, type Recipe } from './strike';
-import { chordIn, noteHz, noteIn, parseKey, type Key, type Scale } from './music';
+import { chordIn, noteHz, noteIn, parseKey, playable, type Key, type Scale } from './music';
 import { renderBell, renderBloom, renderFold, renderGlide, renderTinkle } from './tones';
 
 /** How to play a sound. Every field is optional; each sound has its own good defaults. */
@@ -40,7 +40,7 @@ export type PlayOptions = {
 export type Family = 'mechanical' | 'chime' | 'swell' | 'cue';
 
 /** What a sound needs from outside to render: the key, the material, the sample rate and a seed for its variation. */
-export type RenderContext = { key: Scale; material: Material; sampleRate: number; seed: number };
+export type RenderContext = { key: Scale; material: MaterialName; sampleRate: number; seed: number };
 
 export type SoundDef = {
   family: Family;
@@ -107,7 +107,7 @@ export function mechanical(recipe: Recipe, use: string, feel: Partial<Feel> = {}
   // sound's own size, whatever size is being played, so it depends only on the key below: a render never depends
   // on what was rendered before it. Kept for the last KEPT_SETTINGS settings.
   const keepPeak = new Map<string, number>();
-  const peakKept = (made: Recipe, material: Material, tuned: Feel, sr: number) => {
+  const peakKept = (made: Recipe, material: MaterialName, tuned: Feel, sr: number) => {
     if (tuned.tone === base.tone && tuned.ring === base.ring) return 1;
     const key = `${material} ${tuned.tone} ${tuned.ring} ${sr}`;
     let k = keepPeak.get(key);
@@ -130,7 +130,7 @@ export function mechanical(recipe: Recipe, use: string, feel: Partial<Feel> = {}
     defaults: feel,
     render(o, c) {
       const size = recipe.tuned
-        ? noteIn(c.key, o.note ?? 1, register) / written
+        ? playable(noteIn(c.key, o.note ?? 1, register), c.sampleRate) / written // folded only when unplayable
         : base.size * (o.pitch ?? 1) * (o.off ? OFF_LOWER : 1);
       const intensity = clamp01(o.intensity ?? base.intensity) * (o.off ? OFF_SOFTER : 1);
       // The off version is softer through intensity (which also dulls it), so level is not lowered again here.
@@ -379,6 +379,8 @@ export function register(name: string, def: AnySound): void {
 
 /** Whether the catalogue already has this name (soundfeel/more, imported once or more). */
 export const registered = (name: string) => catalogue.has(name);
+/** The catalogue's own definition for a name, never a sound the site defined (lookup() prefers those, for play()). */
+export const catalogued = (name: string) => catalogue.get(name);
 
 /** The sound with this name, built-in, defined or from the catalogue, or undefined. Only names that really are sounds. */
 export function lookup(name: string): AnySound | undefined {
@@ -404,7 +406,7 @@ export function recipeOf(name: string): { recipe: Recipe; defaults: Partial<Feel
 export function renderSound(
   name: SoundName | (string & {}),
   options: PlayOptions = {},
-  { key = 'C major', material = 'plastic', sampleRate = 48000, seed = 1 }: { key?: Key; material?: Material; sampleRate?: number; seed?: number } = {},
+  { key = 'C major', material = 'plastic', sampleRate = 48000, seed = 1 }: { key?: Key; material?: MaterialName; sampleRate?: number; seed?: number } = {},
 ): Float32Array {
   const def = lookup(name);
   if (!def) throw new Error(`Unknown sound "${name}". Core sounds: ${Object.keys(sounds).join(', ')}; the extended catalogue's need import 'soundfeel/more' first.`);

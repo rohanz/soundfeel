@@ -12,7 +12,7 @@ npm test            # unit tests (vitest, Node): every sound measured as numbers
 npm run typecheck   # tsc --noEmit over src, tests, scripts
 # npm pack / npm publish run `prepack` first: it empties dist and builds fresh, so no stale hashed type chunk
 # (dist/kit-*.d.ts, shared by the per-family types) from an earlier build is packed.
-npm run build       # tsup -> dist/index.js (+ .d.ts) and dist/soundfeel.min.js (one file, no imports);
+npm run build       # tsup -> dist/index.js (+ .d.ts) and dist/soundfeel.min.js (one file, no imports, script-tag only);
                     #   dist/more.js (+ .d.ts) and dist/soundfeel.more.min.js (the catalogue, importing the core beside it)
 npm run e2e         # builds, then Playwright in real Chromium: automatic mode, the attribute wiring, the demo page,
                     #   and e2e/import-forms.spec.ts (Node, on the built files: every import form and order alike)
@@ -128,12 +128,35 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   the registered definition. `e2e/import-forms.spec.ts` imports each family alone, with the full catalogue in both
   orders, and alone with the catalogue, in fresh Node processes, and requires identical samples (extreme options
   too) and the registered definition everywhere. A new family file must use `family()`.
-- **Notes reach catalogue renderers bounded.** `k.noteIn`, `k.chordIn` and `k.noteHz` in `src/more/kit.ts` move a
-  frequency by octaves into 20 Hz to 16 kHz: note -21 in a one-note custom scale is otherwise 21 octaves down, and
-  a renderer whose work or allocation follows the period (the plucked string's delay line) must never see that.
+- **Notes reach renderers folded into what the sample rate can play.** `playable(f, sr)` (`src/music.ts`) moves a
+  frequency by octaves into 20 Hz to 0.38 of the sample rate (at most 20 kHz). Every catalogue route from a note,
+  degree, key or chord name to Hz goes through it: `k.noteIn`, `k.chordIn` and `k.noteHz` in `src/more/kit.ts`
+  take the sample rate and fold, and the core's `mechanical()` folds tuned recipes (so catalogue struck sounds,
+  which render through it, are covered, and recipeOf/define round-trips stay identical). Core sounds at ordinary
+  notes never reach the bounds, so they are unchanged. On top of the fold, a renderer drops each overtone at or
+  above `NYQUIST` (0.45) of the rate with `fits(f, sr)` (breath's fifth, rise's and fall's octaves, harp's
+  harmonics, epiano's FM depth, the system voice's glide start) rather than let it fold back as a wrong note.
   A renderer with its own limit on top (pluck needs at least 2.6 samples per period) enforces it itself.
   `test/more-limits.test.ts` sweeps every catalogue sound at both note ends in far-reaching and custom keys, at 8 and
-  48 kHz, for finiteness, peak, length and time.
+  48 kHz, for finiteness, peak, length and time. `test/more-pitch.test.ts` renders every tuned catalogue sound at
+  8, 22.05, 44.1, 48, 96 and 192 kHz at both note ends and requires it audible, and the steady ones within 5 cents
+  of the folded target; it also checks the plucked string at short periods and that no overtone aliases.
+- **The plucked string's allpass is tuned at the string's frequency**: a = sin(w(1-d)/2) / sin(w(1+d)/2), not
+  (1-d)/(1+d), which is exact only at 0 Hz. Below about 5 samples a period the averaging loop filter damps the
+  note too fast to have a pitch; that is accepted, not mistuned.
+- **One core per page.** Every npm entry point (`soundfeel`, `soundfeel/min`, `soundfeel/more`,
+  `soundfeel/more/<family>`) resolves to dist/index.js for the core. `soundfeel/min` is kept for 0.1.0 code and maps
+  to index.js too. dist/soundfeel.min.js and dist/soundfeel.more.min.js are a pair carrying their own core, for a
+  plain module script only: they are deliberately not exported. `e2e/exports.spec.ts` imports every pair of entry
+  points in both orders, in fresh Node processes, and requires one core and identical samples.
+- **Types narrower than inputs.** `Material` and `Family` stay exactly the 0.1.0 unions (code switches over them
+  exhaustively); inputs that also take catalogue names use `MaterialName` or `string`. `test/types-0.1.0.test.ts`
+  uses every 0.1.0 export as a 0.1.0 site would; if it stops compiling, a change broke existing users.
+- **The exported catalogue records come from the catalogue**, through `internals.catalogued(name)`, never
+  `lookup()` (which prefers a site's own sound of the same name, as play() should). `test/define-first.test.ts`.
+- **Docs and routes.** Per call and in `init({ tuning })` take `PlayOptions`; attributes take `ATTRIBUTE_OPTIONS`
+  (`src/page.ts`); the material is site-wide, a recipe's own, or `renderSound`'s context, never per call.
+  `test/docs-routes.test.ts` holds README, llms.txt and SKILL.md to that.
 - **Renaming a catalogue material** is changing its key in `MATERIALS` (`src/more/materials.ts`), then
   `npm run options-table` (the docs' material lists are generated) and `npx tsx scripts/fingerprints.ts` (the
   fingerprints are keyed by material name; check git shows only the key changed). `clay` is not settled: the owner
@@ -202,7 +225,7 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
 
 The package is `soundfeel` (chosen by the owner; it was `detent` during development, and the sound called
 `detent` keeps that name). The package name appears in: `package.json` (`name`, `description`, `repository`, the
-`./min` export), `tsup.config.ts` (the `soundfeel.min` entry and the licence banner), `LICENSE`, the localStorage
+`./min` export, which maps to dist/index.js), `tsup.config.ts` (the `soundfeel.min` entry and the licence banner), `LICENSE`, the localStorage
 key `STORE` and the `[soundfeel]` warning prefix in `src/page.ts`, the docs (`README.md`, `llms.txt`, `SKILL.md`),
 the demo title, and the e2e pages (`window.soundfeel`). `scratch/acceptance/site` and `site2` are records of runs
 made under the old name and still say `detent` there; they are not part of the package.

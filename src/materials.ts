@@ -21,11 +21,13 @@
 // returned untouched, so it is identical sample for sample.
 import type { Recipe } from './strike';
 
+/** What the mechanical sounds are made of: the core's four. 'plastic' is the default (the sounds as designed). */
+export type Material = 'plastic' | 'wood' | 'metal' | 'glass';
 /**
- * What the mechanical sounds are made of. 'plastic' is the default (the sounds as designed). The extended catalogue
- * (soundfeel/more) adds more once imported, hence any string; an unknown one throws.
+ * What a material option accepts: a core material, or the name of one added since (the extended catalogue's, through
+ * soundfeel/more). Kept apart from Material so code that switches over the core's four still type-checks.
  */
-export type Material = 'plastic' | 'wood' | 'metal' | 'glass' | (string & {});
+export type MaterialName = Material | (string & {});
 
 export type Physics = { ring: number; slope: number; spread: number; contact: number; noise: number; noiseHz: number; level: number };
 
@@ -50,7 +52,7 @@ export function addMaterial(name: string, physics: Physics): void {
 }
 
 /** `material` if it is a known material; throws otherwise (a name like "constructor" included). */
-export function checkMaterial(material: Material): Material {
+export function checkMaterial(material: MaterialName): MaterialName {
   if (material !== 'plastic' && !(typeof material === 'string' && PHYSICS.has(material))) {
     throw new Error(`Not a material: "${String(material)}". Use ${allMaterials().join(', ')}.`);
   }
@@ -59,13 +61,13 @@ export function checkMaterial(material: Material): Material {
 
 const MAX_RING_MS = 900; // keeps a long metal ring inside the renderer's 1.2 s buffer, so it dies away before the end
 
-const cache = new Map<Material, WeakMap<Recipe, Recipe>>();
+const cache = new Map<MaterialName, WeakMap<Recipe, Recipe>>();
 
 /**
  * The recipe as made of `material`. The same recipe object for 'plastic'; for
  * the others a changed copy, cached, so its level balance is measured once.
  */
-export function madeOf(recipe: Recipe, material: Material): Recipe {
+export function madeOf(recipe: Recipe, material: MaterialName): Recipe {
   if (checkMaterial(material) === 'plastic') return recipe;
   const physics = PHYSICS.get(material)!;
   let byRecipe = cache.get(material);

@@ -30,7 +30,7 @@ const hash = (f) => {
 };
 const out = { renders: {}, same: {} };
 for (const name of names) {
-  out.same[name] = records.every(([, r]) => r[name] === core.internals.lookup(name));
+  out.same[name] = records.every(([, r]) => r[name] === core.internals.catalogued(name));
   for (const o of OPTIONS) for (const [key, scale] of KEYS) for (const sampleRate of RATES) {
     const label = `${name} ${JSON.stringify(o)} ${JSON.stringify(key)} ${sampleRate}`;
     const context = { key: scale, material: 'plastic', sampleRate, seed: 3 };

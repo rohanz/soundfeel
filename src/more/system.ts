@@ -29,7 +29,9 @@ function voice(v: Voice, sr: number, bright: number, rings: number): Float32Arra
   const decay = v.decay * rings;
   const hold = v.hold ?? 0;
   const out = new Float32Array(Math.max(1, Math.round((v.attack + hold + decay) * sr)));
-  const from = v.from ?? 1;
+  // A glide from above starts no higher than the rate can play, so a high note keeps its fundamental (at the
+  // designed notes the start is far below, and unchanged).
+  const from = Math.min(v.from ?? 1, Math.max(1, (0.45 * sr * 0.999) / v.f));
   const glide = Math.max(1e-3, v.glide ?? 1e-3);
   const fade = Math.max(1, Math.round(0.005 * sr));
   v.partials.forEach(([ratio, g], i) => {
@@ -109,7 +111,7 @@ export const SOFT: [number, number][] = [[1, 1], [2, 0.18], [3, 0.05]];
 export const BEEP: [number, number][] = [[1, 1], [3, 0.3], [5, 0.12], [7, 0.05]];
 /** A bright pip: a sine with strong low harmonics, as a small electronic chirp. */
 const PIP: [number, number][] = [[1, 1], [2, 0.4], [3, 0.15], [4, 0.08]];
-const note = (c: Context, degree: number, low: number) => k.noteIn(c.key, degree, low);
+const note = (c: Context, degree: number, low: number) => k.noteIn(c.key, degree, low, c.sampleRate);
 
 /** The round trip of sync: puffs of band-passed noise whose centre rises and comes back (the core's swish, both ways). */
 const ROUND_TRIP: Recipe = {

@@ -1,7 +1,7 @@
 // Instruments: tuned struck and plucked things. Each plays the scale degree in `note` in the site's key, like the
 // core's tine. The struck ones are tuned recipes (the first mode is the note as written, for degree 1 in C); the
 // plucked string is its own small model below.
-import { family, audible, k, struck, type Entry } from './kit';
+import { family, k, struck, type Entry } from './kit';
 
 const { TINE_LOW, CHIME_LOW, GLIDE_LOW } = k.registers;
 const C4 = 261.63;
@@ -139,7 +139,7 @@ export const instruments: Record<string, Entry> = family({
     use: 'a light tuned note with character: items in a list, a gentle notification in a musical or crafty app',
     level: 0.085,
     wet: 0.2,
-    render: (o, c) => k.scaleBy(renderPluck(k.noteIn(c.key, o.note ?? 1, GLIDE_LOW), o.intensity ?? 0.6, c.seed, c.sampleRate, o.tone ?? 1, o.ring ?? 1), 0.085 * k.levelOf(o)),
+    render: (o, c) => k.scaleBy(renderPluck(k.noteIn(c.key, o.note ?? 1, GLIDE_LOW, c.sampleRate), o.intensity ?? 0.6, c.seed, c.sampleRate, o.tone ?? 1, o.ring ?? 1), 0.085 * k.levelOf(o)),
   },
 
   // ---- Batch 3 ----
@@ -185,7 +185,7 @@ export const instruments: Record<string, Entry> = family({
     level: 0.066,
     wet: 0.2,
     render: (o, c) =>
-      k.scaleBy(renderVibes(k.noteIn(c.key, o.note ?? 1, CHIME_LOW), o.intensity ?? 0.5, c.sampleRate, o.tone ?? 1, o.ring ?? 1), 0.066 * k.levelOf(o)),
+      k.scaleBy(renderVibes(k.noteIn(c.key, o.note ?? 1, CHIME_LOW, c.sampleRate), o.intensity ?? 0.5, c.sampleRate, o.tone ?? 1, o.ring ?? 1), 0.066 * k.levelOf(o)),
   },
 
   // A steel pan note: a hammered dent tuned so its overtones are the octave and the twelfth (1 : 2 : 3), struck
@@ -313,7 +313,7 @@ export const instruments: Record<string, Entry> = family({
     level: 0.046,
     wet: 0.25,
     render: (o, c) =>
-      k.scaleBy(renderHarp(k.noteIn(c.key, o.note ?? 1, CHIME_LOW), o.intensity ?? 0.5, c.sampleRate, o.tone ?? 1, o.ring ?? 1), 0.046 * k.levelOf(o)),
+      k.scaleBy(renderHarp(k.noteIn(c.key, o.note ?? 1, CHIME_LOW, c.sampleRate), o.intensity ?? 0.5, c.sampleRate, o.tone ?? 1, o.ring ?? 1), 0.046 * k.levelOf(o)),
   },
 });
 
@@ -395,14 +395,19 @@ export function renderPluck(f: number, intensity: number, seed: number, sr: numb
   // The string must be at least 2.6 samples long for the loop below (d of 2, and the allpass's fraction of at
   // least 0.1, which keeps it stable), so at a low sample rate a very high note drops by octaves until it fits.
   // Bounded again here (kit.ts) for any caller, so the delay line stays at most sr / 20 samples.
-  f = audible(f);
+  f = k.playable(f, sr);
   while (sr / f < 2.6) f /= 2;
   // One pass round the loop is d samples of delay line, half a sample in the averaging filter, and `frac` in the
   // allpass: together exactly one period.
   const period = sr / f - 0.5;
   const d = Math.max(2, Math.floor(period - 0.1));
   const frac = period - d; // 0.1 to 1.1: kept away from 0 so the allpass stays well behaved
-  const a = (1 - frac) / (1 + frac);
+  // The allpass coefficient that delays the string's own frequency by exactly `frac` samples. The usual
+  // (1 - frac) / (1 + frac) is exact only at 0 Hz: at short periods (a high note at a low sample rate) it left the
+  // string up to 36 cents flat. At the designed notes (48 kHz, periods of 100 samples and more) the two differ by
+  // under a hundredth of a cent.
+  const w = (2 * Math.PI * f) / sr;
+  const a = Math.sin((w * (1 - frac)) / 2) / Math.sin((w * (1 + frac)) / 2);
   const loss = 0.001 ** (1 / (f * 1.2 * rings)); // per pass, for about 1.2 s to -60 dB at this pitch
   // The excitation: one period of noise, lowpassed less the harder the pluck, then plucked a fifth of the way along
   // the string (a comb that removes every fifth harmonic, as a real pluck position does).

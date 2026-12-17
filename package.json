@@ -23,15 +23,11 @@
     },
     "./min": {
       "types": "./dist/index.d.ts",
-      "default": "./dist/soundfeel.min.js"
+      "default": "./dist/index.js"
     },
     "./more": {
       "types": "./dist/more.d.ts",
       "import": "./dist/more.js"
-    },
-    "./more/min": {
-      "types": "./dist/more.d.ts",
-      "default": "./dist/soundfeel.more.min.js"
     },
     "./more/*": {
       "types": "./dist/more/*.d.ts",

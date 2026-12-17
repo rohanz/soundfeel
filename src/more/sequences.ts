@@ -40,7 +40,7 @@ export const sequences: Record<string, Entry> = family({
       ...[0, 0.08, 0.14, 0.18].map((at, i) => ({ sound: k.sounds.notch, at, pitch: 1.1 + 0.1 * i, intensity: 0.4 })),
       { sound: objects.latch, at: 0.22, intensity: 0.55 },
       {
-        sound: (o, c) => k.renderTinkle(k.noteIn(c.key, o.note!, k.registers.CHIME_LOW), o.intensity!, c.seed, c.sampleRate, 0.6 * (o.tone ?? 1), o.ring ?? 1),
+        sound: (o, c) => k.renderTinkle(k.noteIn(c.key, o.note!, k.registers.CHIME_LOW, c.sampleRate), o.intensity!, c.seed, c.sampleRate, 0.6 * (o.tone ?? 1), o.ring ?? 1),
         at: 0.27,
         note: 8,
         intensity: 0.1,

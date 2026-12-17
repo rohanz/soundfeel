@@ -95,7 +95,7 @@ export const media: Record<string, Entry> = family({
     'record: a key pressed home, then one short hollow beep',
     'recording begins: a microphone armed, a voice note or screen capture started',
     { level: 0.035, wet: 0.1, extra: (o, c) => [click('click', o, c, 0, 1, { intensity: 0.6, pitch: 0.85 })] },
-    (o, c) => [{ at: 0.03, f: k.noteIn(c.key, (o.note ?? 1) + 4, CHIME_LOW), partials: BEEP, attack: 0.004, hold: 0.13, decay: 0.08 }],
+    (o, c) => [{ at: 0.03, f: k.noteIn(c.key, (o.note ?? 1) + 4, CHIME_LOW, c.sampleRate), partials: BEEP, attack: 0.004, hold: 0.13, decay: 0.08 }],
   ),
 
   // A short tone stopped dead by a soft felt damper: sound cut off. With `off`, quieter, for unmuting.
@@ -104,7 +104,7 @@ export const media: Record<string, Entry> = family({
     'mute: a short tone stopped dead by a soft padded thump',
     'silencing: muting a microphone, a video or a tab (off for unmuting)',
     { level: 0.05, wet: 0, extra: (o, c) => [click('tap', o, c, 0.072, 0.45, { intensity: 0.5, pitch: 0.7 })] },
-    (o, c) => [{ at: 0, f: k.noteIn(c.key, (o.note ?? 1) + 4, CHIME_LOW), partials: SOFT, attack: 0.004, hold: 0.07, decay: 0.012 }],
+    (o, c) => [{ at: 0, f: k.noteIn(c.key, (o.note ?? 1) + 4, CHIME_LOW, c.sampleRate), partials: SOFT, attack: 0.004, hold: 0.07, decay: 0.012 }],
   ),
 
   // One short round blip that drops a little into its note (a soft pop), tuned: played on rising degrees, a series of steps climbs, as a volume control's does.
@@ -113,6 +113,6 @@ export const media: Record<string, Entry> = family({
     'volume: one short round blip dropping into its note, tuned, so a run of them climbs or falls',
     'one step of a level control: volume up or down, brightness, zoom (play note 1, 2, 3 as it rises)',
     { level: 0.05, wet: 0 },
-    (o, c) => [{ at: 0, f: k.noteIn(c.key, o.note ?? 1, CHIME_LOW), from: 1.3, glide: 0.012, partials: [[1, 1], [2, 0.3], [3, 0.1]], attack: 0.002, hold: 0.012, decay: 0.07 }],
+    (o, c) => [{ at: 0, f: k.noteIn(c.key, o.note ?? 1, CHIME_LOW, c.sampleRate), from: 1.3, glide: 0.012, partials: [[1, 1], [2, 0.3], [3, 0.1]], attack: 0.002, hold: 0.012, decay: 0.07 }],
   ),
 });

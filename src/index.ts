@@ -6,7 +6,7 @@ export { sounds, define, recipeOf, renderSound } from './sounds';
 export type { PlayOptions, SoundName, Family } from './sounds';
 export { keyNote, keyChord, noteHz } from './music';
 export { materials } from './materials';
-export type { Material } from './materials';
+export type { Material, MaterialName } from './materials';
 export type { Key } from './music';
 export type { Recipe, Part, Mode, Noise, Feel } from './strike';
 /** For soundfeel/more only: not an API for sites, and it may change in any version. */

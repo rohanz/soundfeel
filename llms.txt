@@ -223,7 +223,7 @@ setEnabled(on: boolean): void   // what the switch does; remembered if remember 
 isEnabled(): boolean            // the visitor's choice (true even before audio has started)
 setLevel(level: number): void   // master level 0..1
 setKey(key: Key): void          // for sounds played from now on
-setMaterial(material: Material): void  // for sounds played from now on; throws on an unknown material
+setMaterial(material: MaterialName): void  // for sounds played from now on; throws on an unknown material
 
 pad(options?: { note?: number; chord?: string[]; level?: number }): { setLevel(level: number): void; stop(): void }
 // A soft held chord (four notes, low) that slowly drifts. Very quiet at level 1, and capped whatever is asked.
@@ -270,7 +270,8 @@ reads nor clears it. A stored choice wins over `enabled`.
 | stored "on" / "off" | as stored | as for true / false | as above |
 | after a full page load | a new page: audio waits for a gesture on it again | | |
 
-Types exported: `InitOptions`, `PlayOptions`, `PadOptions`, `PadHandle`, `SoundName`, `Family`, `Key`, `Material`, `Recipe`,
+Types exported: `InitOptions`, `PlayOptions`, `PadOptions`, `PadHandle`, `SoundName`, `Family`, `Key`, `Material`
+(the core's four), `MaterialName` (those or a catalogue material's name: what the material options accept), `Recipe`,
 `Part`, `Mode`, `Noise`, `Feel`.
 
 ## The sounds
@@ -639,13 +640,16 @@ a new page and the fold is cut off: drop `data-sound-press` and keep hover only.
 
 Every built-in sound, core and catalogue, takes `level` and `off`, and `wet` (the reverb send, applied when it
 plays). Every one also responds audibly to a size control (`pitch` for an untuned sound, `note` and the key for a
-tuned one) and to at least one character control (`ring`, `tone`, `seconds`, `intensity` or the material). The
+tuned one) and to at least one character control (`ring`, `tone`, `seconds`, `intensity`, or for a struck sound the material). The
 table says exactly which, measured rather than asserted: an option counts when its two far settings
 (pitch 0.7 and 1.5, note 1 and 5, intensity 0.15 and 1, ring and tone 0.5 and 2, seconds 0.2 and 1.2, a chord,
 materials wood and metal) sound clearly different (for intensity, a 3 dB change also counts). An option a sound
-does not respond to is accepted and ignored. Set any of them per call, per attribute (`data-sound-ring="0.8"`) or
-once for the site (`init({ tuning: { name: { ... } } })`); to edit a struck sound more deeply, start from its
-recipe with `recipeOf()` (see Recipes). Notes on the gaps:
+does not respond to is accepted and ignored. Set any of them but the material per call, per attribute
+(`data-sound-ring="0.8"`; `chord` is per call and in tuning only) or once for the site
+(`init({ tuning: { name: { ... } } })`). The material is never per call or per attribute: it is one for the whole
+site (`init({ material })` or `setMaterial()`), fixed for one sound by its recipe's `material`, or chosen for an
+offline render in `renderSound()`'s last argument. To edit a struck sound more deeply, start from its recipe with
+`recipeOf()` (see Recipes). Notes on the gaps:
 
 - Material changes the struck sounds only (the core's mechanical sounds and error, and the catalogue's struck
   ones). Chimes, swells, cues, textures, tuned voices and pads are not objects being struck, so it leaves them as
@@ -835,12 +839,13 @@ or only the family you need:
 import 'soundfeel/more';          // every catalogue sound and material (about 27 KB gzipped)
 import 'soundfeel/more/objects';  // or one family (any of the families below), 1 to 9 KB each
 import 'soundfeel/more/materials';// or only the materials
-// Without a bundler: copy dist/soundfeel.more.min.js beside soundfeel.min.js and import it.
+// Without a bundler: copy dist/soundfeel.more.min.js beside soundfeel.min.js and import it. These two files are
+// a pair for a plain module script only: they hold their own core, so never import them beside 'soundfeel'.
 ```
 
 With the catalogue there are 163 built-in sounds: the core 23 and 140 more in 17 families. Importing adds the
 sounds and materials to the same instance: `play('latch')`, `data-sound-press="coin"`,
-`init({ tuning })`, `material`, `level`, `off`, `debug` and the number limits all work as for the core. Automatic
+`init({ tuning })`, `init({ material })`, `level`, `off`, `debug` and the number limits all work as for the core. Automatic
 mode never uses them; it keeps to the core. `allSounds` (from `soundfeel/more`) lists every built-in sound, core
 first, with its `about` and `use`.
 
