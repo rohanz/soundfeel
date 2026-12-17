@@ -147,8 +147,14 @@ export function placeChord(notes: number[], sr: number): number[] {
 let shift = 0;
 let asked: [number, number][] | undefined;
 let inside = false;
-/** The rate the collecting pass renders at: the lowest supported, so it costs a small part of the real render. */
-const COLLECT_RATE = 8000;
+/**
+ * The rate the collecting pass renders at. Its samples are thrown away: only the notes asked for matter, and they do
+ * not depend on the rate (a voice's share of it is recorded with each). At 200 Hz a two-second sound is 400 samples
+ * and keeps no partials, so the pass costs well under a millisecond (test/render-once.test.ts). Renderers are not
+ * written for so low a rate, so what it makes may be nonsense or throw: either way it is dropped, and the notes
+ * asked for before a throw are used.
+ */
+export const COLLECT_RATE = 200;
 
 /** Whether a sound is being placed: a render inside another (a phrase's step) is placed with the outer one. */
 export const placingNow = () => inside;
@@ -161,7 +167,11 @@ export function placing<T>(sr: number, render: (rate: number) => T): T {
   inside = true;
   try {
     asked = [];
-    render(COLLECT_RATE);
+    try {
+      render(COLLECT_RATE);
+    } catch {
+      /* see COLLECT_RATE */
+    }
     shift = octaveMove(asked, sr);
     asked = undefined;
     return render(sr);

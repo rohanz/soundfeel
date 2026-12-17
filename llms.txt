@@ -169,8 +169,9 @@ What counts as shown (for alerts and arriving dialogs): not hidden from everyone
 on it or around it); rendered (no `display: none` on it or around it, which also hides what is inside a closed
 `<details>`, `<dialog>` or popover; no `content-visibility: hidden` around it); visible (`visibility`, and
 `opacity` above 0 on it and around it); and not visually hidden: a box over 1 px each way (or, for a smaller box
-that lets its content overflow, its content's), not clipped to nothing (`clip`, `clip-path: inset(50%)`), and not
-placed left of or above the page. An element with no box of its own (`display: contents`) is shown if something
+that lets its content overflow, its content's), not clipped to nothing (`clip`, `clip-path: inset(50%)`, or a box
+of 1 px or less that hides its overflow, on it or on any element around it), and not placed left of or above the
+page. An element with no box of its own (`display: contents`) is shown if something
 in it is. Below the fold, or scrolled away, still counts as shown.
 
 - `data-sound-hover="NAME"`: plays NAME as a mouse pointer arrives on the element. Moving within the element, or
@@ -878,6 +879,16 @@ sounds and materials to the same instance: `play('latch')`, `data-sound-press="c
 `init({ tuning })`, `init({ material })`, `level`, `off`, `debug` and the number limits all work as for the core. Automatic
 mode never uses them; it keeps to the core. `allSounds` (from `soundfeel/more`) lists every built-in sound, core
 first, with its `about` and `use`.
+
+Every sound is computed when it is played, on the page's main thread. Most take a few milliseconds. A few long
+ones take more than a frame (16 ms) the first time, measured at 48 kHz on a laptop: `drone` about 130 ms,
+`warmpad` about 70, `achievement` about 25, and `poweron`, `airpad` and `gameover` about 16 to 17 (a slower phone
+takes several times as long). A sound that takes over 16 ms to compute is kept (the last 8 of them) and played again
+when asked for with the same options, key and material, so only its first play at those settings waits; its repeats
+are identical rather than varied, which for these long, smooth sounds cannot be heard. There is no silent
+warm-up: the page's sample rate is known only once audio starts, and `renderSound()` (which takes the rate as an
+argument) does not fill what `play()` keeps; it is for measuring a sound or rendering it for other use. Where a
+first-play pause matters, play the sound first where a short wait does not, or use a lighter sound.
 
 Pick a family, then a sound:
 

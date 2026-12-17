@@ -679,6 +679,15 @@ test('what counts as shown: alerts and dialogs without a box of their own, or hi
     ['in a closed dialog', '<dialog><div role="alert" id="x"></div></dialog>', false],
     ['visibility: hidden', '<div role="alert" id="x" style="visibility:hidden"></div>', false],
     ['opacity 0 above', '<div style="opacity:0"><div role="alert" id="x"></div></div>', false],
+    // Round 5: nested boxless elements (this recursed forever), and wrappers that hide what is in them.
+    ['display: contents, two deep', '<div style="display:contents"><div role="alert" id="x" style="display:contents"></div></div>', true],
+    ['display: contents, three deep', '<div style="display:contents"><div style="display:contents"><div role="alert" id="x" style="display:contents"></div></div></div>', true],
+    ['clip-path inset(50%) on a wrapper', '<div style="clip-path:inset(50%)"><div role="alert" id="x" style="width:300px"></div></div>', false],
+    ['clip rect on a wrapper', '<div style="position:absolute;clip:rect(0 0 0 0)"><div role="alert" id="x" style="width:300px"></div></div>', false],
+    ['one-pixel overflow-hidden wrapper', '<div style="position:absolute;width:1px;height:1px;overflow:hidden"><div role="alert" id="x" style="width:300px"></div></div>', false],
+    ['zero-size wrapper, overflow visible', '<div style="width:0;height:0;overflow:visible"><div role="alert" id="x" style="width:300px"></div></div>', true],
+    ['wrapper placed off the page', '<div style="position:absolute;left:-10000px;top:0"><div role="alert" id="x" style="width:300px"></div></div>', false],
+    ['wrapper at opacity 0, two up', '<div style="opacity:0"><div><div role="alert" id="x"></div></div></div>', false],
   ];
   for (const [label, html, sounds] of cases) {
     await page.evaluate((h) => {
@@ -691,7 +700,18 @@ test('what counts as shown: alerts and dialogs without a box of their own, or hi
     expect(await heard(page), label).toEqual(sounds ? ['error'] : []);
     await page.waitForTimeout(150);
   }
-  // The same rule for a dialog arriving: one with no box of its own blooms by its content.
+  // The same rule for a dialog arriving: one with no box of its own blooms by its content; one in a visually
+  // hidden wrapper does not.
+  await page.evaluate(() => document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<div style="clip-path:inset(50%)"><div role="dialog">Hidden</div></div>'));
+  expect(await heard(page)).toEqual([]);
   await page.evaluate(() => document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<div role="dialog" style="display:contents"><p>Hello</p></div>'));
   expect(await heard(page)).toEqual(['bloom']);
+  // One element that throws while the batch is answered does not lose the rest of it.
+  await page.evaluate(() => {
+    const bad = document.createElement('div');
+    Object.defineProperty(bad, 'matches', { value: () => { throw new Error('a page bug'); } });
+    document.querySelector('#main')!.append(bad);
+    document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<div role="alert">Still heard</div>');
+  });
+  expect(await heard(page)).toEqual(['error']);
 });

@@ -75,3 +75,25 @@ test('one family can be imported alone, and the whole catalogue after it without
   expect(result).toEqual([true, 'kick absent', true]);
   expect(errors).toEqual([]);
 });
+
+test('a slow sound renders on its first play only: a repeat at the same options is the kept render (round 5)', async ({ page }) => {
+  await page.goto('/e2e/more.html');
+  await page.locator('body[data-ready]').waitFor({ state: 'attached' });
+  await page.click('#plain'); // the first press unlocks audio
+  await page.waitForTimeout(100);
+  const times = await page.evaluate(() => {
+    const time = (f: () => void) => {
+      const t = performance.now();
+      f();
+      return performance.now() - t;
+    };
+    return [
+      time(() => window.soundfeel.play('drone')),
+      time(() => window.soundfeel.play('drone')),
+      time(() => window.soundfeel.play('drone', { note: 5 })), // other options: rendered afresh
+    ];
+  });
+  expect(times[0], times.join(' ')).toBeGreaterThan(16);
+  expect(times[1], times.join(' ')).toBeLessThan(times[0] / 4);
+  expect(times[2], times.join(' ')).toBeGreaterThan(16);
+});

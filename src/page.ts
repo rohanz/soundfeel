@@ -22,7 +22,7 @@ import { createEngine, type Engine, type PadVoice } from './engine';
 import { checkMaterial, type Material, type MaterialName } from './materials';
 import { chordIn, noteHz, parseKey, type Key, type Scale } from './music';
 import { checkChord, checkOptions, finite, OPTION_RANGES } from './limits';
-import { lookup, PAD_LOW, sounds, type PlayOptions, type SoundName } from './sounds';
+import { lookup, PAD_LOW, sounds, type AnySound, type PlayOptions, type SoundName } from './sounds';
 import { rapidGain } from './strike';
 
 export type InitOptions = {
@@ -97,6 +97,7 @@ type State = {
   observer: MutationObserver;
   pads: Set<Pad>;
   last: Map<string, number>; // when each sound (at each note or chord) last played, for rapidGain
+  kept: Map<string, { def: AnySound; samples: Float32Array }>; // slow renders, reused (see playAs)
   warned: Set<string>;
   active: number; // when the pointer last moved, or the page was scrolled or typed in
   over: Element | null; // the hover element the pointer is in
@@ -311,79 +312,99 @@ function observed(records: MutationRecord[]) {
   // press that turns one switch on and another off sounds the one pressed, not the first in page order.
   const changes: { el: Element; run: () => void }[] = [];
   for (const r of records) {
-    if (r.type === 'attributes') {
-      const el = r.target as Element;
-      const now = el.getAttribute(r.attributeName!);
-      if (now === r.oldValue) continue;
-      const on = r.attributeName === 'open' ? now !== null : now === 'true';
-      if (r.attributeName === 'open' && el.localName === 'dialog') {
-        if (arrivedOpen.has(el)) continue; // added and opened in one batch: its arrival already bloomed
-        // Remembered while open, so removing it open folds; closing first folds here and is forgotten.
-        if (on && couldSound(el)) st.opened.add(el);
-        else if (!on) st.opened.delete(el); // the fold plays below as before (data-sound-off still silences it)
+    // One record failing (a page's own element throwing from a getter, say) must not lose the rest of the batch.
+    try {
+      if (r.type === 'attributes') {
+        const el = r.target as Element;
+        const now = el.getAttribute(r.attributeName!);
+        if (now === r.oldValue) continue;
+        const on = r.attributeName === 'open' ? now !== null : now === 'true';
+        if (r.attributeName === 'open' && el.localName === 'dialog') {
+          if (arrivedOpen.has(el)) continue; // added and opened in one batch: its arrival already bloomed
+          // Remembered while open, so removing it open folds; closing first folds here and is forgotten.
+          if (on && couldSound(el)) st.opened.add(el);
+          else if (!on) st.opened.delete(el); // the fold plays below as before (data-sound-off still silences it)
+        }
+        // A tab losing its selection is the other half of another one gaining it: one sound, not two.
+        if (el.hasAttribute('data-sound-change')) {
+          if (on || r.attributeName !== 'aria-selected') changes.push({ el, run: () => answer(el, null, !on) });
+        } else {
+          const choice = stateChoice(el, r.attributeName!, on);
+          if (choice) changes.push({ el, run: () => autoAnswer(el, choice) });
+        }
+        continue;
       }
-      // A tab losing its selection is the other half of another one gaining it: one sound, not two.
-      if (el.hasAttribute('data-sound-change')) {
-        if (on || r.attributeName !== 'aria-selected') changes.push({ el, run: () => answer(el, null, !on) });
-      } else {
-        const choice = stateChoice(el, r.attributeName!, on);
-        if (choice) changes.push({ el, run: () => autoAnswer(el, choice) });
+      // Text changing inside a live region is an announcement.
+      const at = r.target instanceof Element ? r.target : r.target.parentElement;
+      const region = at && near(at, LIVE);
+      if (region) announced.add(region);
+      if (r.type !== 'childList') continue;
+      // Only what was added is looked at, never the whole root again: a page that adds many elements pays per element.
+      for (const node of r.addedNodes) {
+        if (!(node instanceof Element)) continue;
+        contentAdded(st); // what lands under a still mouse does not hover until it moves, unless the visitor's scroll did it
+        reflect(node); // a sound switch may have arrived with a page swap
+        // A live region added with its text already in, alone or inside something added with it, is announced as it
+        // arrives: an alert always, a polite region when it carries data-sound-change (see `announced` below).
+        for (const region of within(node, LIVE)) if (region.matches(URGENT) || region.hasAttribute('data-sound-change')) announced.add(region);
+        // Dialogs that arrive open: a role=dialog added visible, or a <dialog> added with its open attribute.
+        for (const dialog of within(node, ARRIVING_OPEN)) {
+          // Added but not shown (an always-present lightbox, hidden until used): not opened. Its opening is the
+          // `open` attribute, or the site's own sound (data-sound-change or play('bloom')): see the docs.
+          if (!shown(dialog)) continue;
+          arrivedOpen.add(dialog);
+          // A dialog that is silenced where it opens stays silent when it closes: it is only remembered as opened if
+          // its opening could sound.
+          if (!couldSound(dialog)) continue;
+          st.opened.add(dialog);
+          answer(dialog, { name: 'bloom' });
+        }
       }
-      continue;
-    }
-    // Text changing inside a live region is an announcement.
-    const at = r.target instanceof Element ? r.target : r.target.parentElement;
-    const region = at && near(at, LIVE);
-    if (region) announced.add(region);
-    if (r.type !== 'childList') continue;
-    // Only what was added is looked at, never the whole root again: a page that adds many elements pays per element.
-    for (const node of r.addedNodes) {
-      if (!(node instanceof Element)) continue;
-      contentAdded(st); // what lands under a still mouse does not hover until it moves, unless the visitor's scroll did it
-      reflect(node); // a sound switch may have arrived with a page swap
-      // A live region added with its text already in, alone or inside something added with it, is announced as it
-      // arrives: an alert always, a polite region when it carries data-sound-change (see `announced` below).
-      for (const region of within(node, LIVE)) if (region.matches(URGENT) || region.hasAttribute('data-sound-change')) announced.add(region);
-      // Dialogs that arrive open: a role=dialog added visible, or a <dialog> added with its open attribute.
-      for (const dialog of within(node, ARRIVING_OPEN)) {
-        // Added but not shown (an always-present lightbox, hidden until used): not opened. Its opening is the
-        // `open` attribute, or the site's own sound (data-sound-change or play('bloom')): see the docs.
-        if (!shown(dialog)) continue;
-        arrivedOpen.add(dialog);
-        // A dialog that is silenced where it opens stays silent when it closes: it is only remembered as opened if
-        // its opening could sound.
-        if (!couldSound(dialog)) continue;
-        st.opened.add(dialog);
-        answer(dialog, { name: 'bloom' });
+      for (const node of r.removedNodes) {
+        if (!(node instanceof Element)) continue;
+        // Gone from under the pointer: arriving again sounds. Nothing removed is kept hold of.
+        if (st.over && node.contains(st.over)) st.over = null;
+        if (st.pending && node.contains(st.pending)) st.pending = null;
+        if (st.pressed && node.contains(st.pressed)) st.pressed = undefined;
+        // Silenced where it was: the place it was removed from (r.target, its former parent) may have gained
+        // data-sound-off while it was open, and a removed element has lost that ancestry.
+        const wasSilenced = r.target instanceof Element && r.target.closest('[data-sound-off]') !== null;
+        for (const dialog of within(node, LEAVING)) {
+          // The marker is used up here: the same element added again later is judged afresh.
+          if (!st.opened.delete(dialog)) continue;
+          if (wasSilenced && !dialog.hasAttribute('data-sound-change')) continue; // explicit attributes still win
+          answer(dialog, { name: 'bloom', options: { off: true } }, true); // the fold
+        }
       }
-    }
-    for (const node of r.removedNodes) {
-      if (!(node instanceof Element)) continue;
-      // Gone from under the pointer: arriving again sounds. Nothing removed is kept hold of.
-      if (st.over && node.contains(st.over)) st.over = null;
-      if (st.pending && node.contains(st.pending)) st.pending = null;
-      if (st.pressed && node.contains(st.pressed)) st.pressed = undefined;
-      // Silenced where it was: the place it was removed from (r.target, its former parent) may have gained
-      // data-sound-off while it was open, and a removed element has lost that ancestry.
-      const wasSilenced = r.target instanceof Element && r.target.closest('[data-sound-off]') !== null;
-      for (const dialog of within(node, LEAVING)) {
-        // The marker is used up here: the same element added again later is judged afresh.
-        if (!st.opened.delete(dialog)) continue;
-        if (wasSilenced && !dialog.hasAttribute('data-sound-change')) continue; // explicit attributes still win
-        answer(dialog, { name: 'bloom', options: { off: true } }, true); // the fold
-      }
+    } catch (error) {
+      failed(error);
     }
   }
   const by = st.pressed ?? null;
   const pressed = (el: Element) => by !== null && (el === by || el.contains(by) || by.contains(el));
-  for (const c of [...changes.filter((c) => pressed(c.el)), ...changes.filter((c) => !pressed(c.el))]) c.run();
+  for (const c of [...changes.filter((c) => pressed(c.el)), ...changes.filter((c) => !pressed(c.el))]) {
+    try {
+      c.run();
+    } catch (error) {
+      failed(error);
+    }
+  }
   for (const region of announced) {
     if (!region.textContent?.trim()) continue; // emptied, not announced
     // An urgent region sounds automatically only where a sighted visitor sees it: one hidden for screen readers
     // alone (a framework's route announcer, which reads out each new page's title) is not an alert on the page.
     // Its own data-sound-change still plays.
-    answer(region, region.matches(URGENT) && shown(region) && !region.closest(ANNOUNCERS) ? { name: 'error' } : null);
+    try {
+      answer(region, region.matches(URGENT) && shown(region) && !region.closest(ANNOUNCERS) ? { name: 'error' } : null);
+    } catch (error) {
+      failed(error);
+    }
   }
+}
+
+// What went wrong while answering a change to the page: warned, and the rest of the batch carries on.
+function failed(error: unknown) {
+  console.warn(`[soundfeel] a change to the page could not be answered: ${(error as Error)?.message ?? error}`);
 }
 
 // How long a press is remembered as the cause of the state changes that follow it.
@@ -392,38 +413,53 @@ const PRESS_MEMORY_MS = 1000;
 // the rule (shown(), below).
 const ANNOUNCERS = '.astro-route-announcer, next-route-announcer, #__next-route-announcer__, #gatsby-announcer, #svelte-announcer';
 
-// Whether `el` is shown to a sighted visitor. Not if it is hidden from everyone (aria-hidden, inert, at or above
-// it); not rendered (display: none, here or above, which also covers a closed <details>, <dialog> or popover, and
-// content-visibility: hidden above it); invisible (visibility, or opacity 0 here or above); or visually hidden, the
-// screen-reader-only patterns: a box of 1 px or less that clips what is in it, clipped to nothing (clip or
-// clip-path), or placed left of or above the page, where no scrolling reaches. An element with no box of its own
-// (display: contents) is shown if something in it is. A box of 1 px or less that lets its content overflow is
-// judged by its content.
+// Whether `el` is shown to a sighted visitor: nothing around it hides it, and it renders something. Two separate
+// questions, so neither calls the other: the first walks up (to the root), the second down.
 function shown(el: Element): boolean {
-  if (el.closest('[aria-hidden=true], [inert]')) return false;
-  const style = getComputedStyle(el);
-  if (style.visibility !== 'visible') return false;
-  if (style.display === 'contents') {
-    const text = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
-    return [...el.children].some(shown) || (text && el.parentElement !== null && shown(el.parentElement));
+  return !hiddenAround(el, s?.root ?? document) && rendersSomething(el);
+}
+
+// Hidden by itself or something around it, up to the root: hidden from everyone (aria-hidden, inert); not rendered
+// (display: none, which also covers a closed <dialog> or popover; content-visibility: hidden around it; inside a
+// closed <details>, past its summary); invisible (visibility; opacity 0); or clipped to nothing (clip, clip-path
+// inset(50%) or more, or a box of 1 px or less that does not let its content overflow: the visually-hidden
+// patterns, on it or on a wrapper). Computed style for each element up the way; a box is read only for one that
+// clips. Reads only, so a whole observer batch costs at most one layout.
+function hiddenAround(el: Element, root: Node): boolean {
+  if (el.closest('[aria-hidden=true], [inert]')) return true;
+  if (getComputedStyle(el).visibility !== 'visible') return true; // inherited: covers everything around it
+  for (let at: Element | null = el; at; at = at === root ? null : at.parentElement) {
+    const style = getComputedStyle(at);
+    if (style.display === 'none' || style.opacity === '0') return true;
+    if (at !== el && style.contentVisibility === 'hidden') return true;
+    if (at !== el && at.localName === 'details' && !(at as HTMLDetailsElement).open && !el.closest('summary')) return true;
+    const inset = /^inset\((\d+(?:\.\d+)?)%\)$/.exec(style.clipPath);
+    if (inset && Number(inset[1]) >= 50) return true;
+    const rect = /^rect\((-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px\)$/.exec(style.clip);
+    if (rect) {
+      const [top, right, bottom, left] = rect.slice(1).map(Number);
+      if (right - left <= 1 || bottom - top <= 1) return true;
+    }
+    if (style.display !== 'contents' && (style.overflowX !== 'visible' || style.overflowY !== 'visible')) {
+      const box = at.getBoundingClientRect();
+      if (box.width <= 1 || box.height <= 1) return true;
+    }
   }
-  if (el.checkVisibility ? !el.checkVisibility({ opacityProperty: true }) : el.getClientRects().length === 0) return false;
+  return false;
+}
+
+// Whether `el` puts something on the page: a box over 1 px each way, not left of or above the page (where no
+// scrolling reaches: the off-screen hiding pattern). An element with no box of its own (display: contents), or a box
+// of 1 px or less that lets its content overflow, is measured by its content (a Range over it: descendants and text).
+function rendersSomething(el: Element): boolean {
+  const style = getComputedStyle(el);
   let box = el.getBoundingClientRect();
-  if ((box.width <= 1 || box.height <= 1) && style.overflowX === 'visible' && style.overflowY === 'visible') {
+  if (style.display === 'contents' || ((box.width <= 1 || box.height <= 1) && style.overflowX === 'visible' && style.overflowY === 'visible')) {
     const content = document.createRange();
     content.selectNodeContents(el);
     box = content.getBoundingClientRect();
   }
-  if (box.width <= 1 || box.height <= 1) return false;
-  if (box.right + scrollX <= 0 || box.bottom + scrollY <= 0) return false;
-  const inset = /^inset\((\d+(?:\.\d+)?)%\)$/.exec(style.clipPath);
-  if (inset && Number(inset[1]) >= 50) return false;
-  const rect = /^rect\((-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px\)$/.exec(style.clip);
-  if (rect) {
-    const [top, right, bottom, left] = rect.slice(1).map(Number);
-    if (right - left <= 1 || bottom - top <= 1) return false;
-  }
-  return true;
+  return box.width > 1 && box.height > 1 && box.right + scrollX > 0 && box.bottom + scrollY > 0;
 }
 
 // What can arrive already open, and what can leave while open (a <dialog> opened by its attribute included).
@@ -473,6 +509,7 @@ export function init(options: Omit<InitOptions, 'material'> & { material?: Mater
     observer: new MutationObserver(observed),
     pads: new Set(),
     last: new Map(),
+    kept: new Map(),
     warned: new Set(),
     active: -1e9,
     over: null,
@@ -702,13 +739,36 @@ function playAs(name: string, options: PlayOptions, from?: Element): void {
     const gain = rapidGain(now - (st.last.get(same) ?? -Infinity));
     if (gain === 0) return trace(st, name, from, 'the same sound played a moment ago');
     st.last.set(same, now);
-    const samples = def.render(checked, { key: st.key, material: st.material, sampleRate: st.ctx.sampleRate, seed: (plays++ * 7919 + Math.random() * 1e9) | 0 });
+    const samples = rendered(st, name, def, checked, st.ctx.sampleRate);
     if (gain !== 1) for (let i = 0; i < samples.length; i++) samples[i] *= gain;
     st.engine.play(samples, checked.wet ?? def.wet);
     trace(st, name, from);
   } catch (error) {
     console.warn(`[soundfeel] play("${name}"): ${(error as Error).message}`); // a bad option (say, a misspelt chord note) must not break the page
   }
+}
+
+// A render that takes longer than a frame (SLOW_MS: the long sustained pads and fanfares, a handful of sounds) is
+// kept and played again for the same sound, options, key, material and rate, so only its first play blocks the page.
+// Those sounds are long and smooth: the per-play variation a new seed gives is not worth the wait. Bounded, the
+// least recently played let go first. A copy is played, as playAs scales what it plays.
+const SLOW_MS = 16;
+const KEPT_RENDERS = 8;
+function rendered(st: State, name: string, def: AnySound, checked: PlayOptions, sampleRate: number): Float32Array {
+  const id = `${name} ${JSON.stringify(checked)} ${JSON.stringify(st.key)} ${st.material} ${sampleRate}`;
+  const kept = st.kept.get(id);
+  if (kept && kept.def === def) {
+    st.kept.delete(id);
+    st.kept.set(id, kept);
+    return kept.samples.slice();
+  }
+  const started = performance.now();
+  const samples = def.render(checked, { key: st.key, material: st.material, sampleRate, seed: (plays++ * 7919 + Math.random() * 1e9) | 0 });
+  if (performance.now() - started > SLOW_MS) {
+    st.kept.set(id, { def, samples: samples.slice() });
+    if (st.kept.size > KEPT_RENDERS) st.kept.delete(st.kept.keys().next().value!);
+  }
+  return samples;
 }
 
 /** Turns sound on or off, as a sound switch does, and remembers the choice if `remember` is on. */

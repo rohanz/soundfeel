@@ -136,8 +136,10 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   from a note, degree, key or chord name to Hz goes through `playable(f, sr, share?)` (`src/music.ts`), core and
   catalogue: the core's chimes, swells, cues, chords and tuned recipes (`mechanical()`), and the catalogue's
   `k.noteIn`, `k.chordIn`, `k.chordHz`, `k.noteHz` (all take the sample rate). Not the query helpers (`keyNote`,
-  `keyChord`, `noteHz`). The guard on every sound (`guard()` in `src/sounds.ts`) calls `placing()`: it renders the
-  sound at 8 kHz only to collect the notes it asks for, picks the one whole-octave move (`octaveMove`) that puts
+  `keyChord`, `noteHz`). The guard on every sound (`guard()` in `src/sounds.ts`) calls `placing()`: it runs the
+  sound at 200 Hz (`COLLECT_RATE`: a few hundred samples, no partials, well under 1 ms) only to collect the notes it
+  asks for (its output is dropped, and a throw there is ignored; nested steps keep that rate, as the guard does not
+  re-check the rate inside a render), picks the one whole-octave move (`octaveMove`) that puts
   the most of them in 20 Hz to their share of the rate (0.38, at most 20 kHz), the smallest such, so none when all
   fit, then renders once at the real rate with every note moved by it; a note still out is folded on its own
   (`fold`). A sound is never rendered again to search (an earlier version did, up to 13 times, and took seconds at
@@ -149,7 +151,7 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   apply twice. A voice that needs more samples a period places its note with a lower `share` (the plucked string,
   0.2; a glide's low end, 0.19, so the octave it reaches fits). At notes the rate can play nothing moves:
   `test/core-0.1.0.test.ts` holds the core byte for byte to 0.1.0's own renders there, over 3,450 cases (every core
-  sound at 8 to 96 kHz, three keys, the default and five notes, three seeds at two of them; 3,178 compared, the
+  sound at 8 to 96 kHz, three keys, the default and five notes, three seeds at two of them; 3,357 compared, the
   rest moved). Its data, hashes of 0.1.0's samples, comes from `scripts/core-0.1.0.ts` run against 0.1.0 itself.
 - **Nothing is made at or above 0.45 of the rate** (`NYQUIST`, `fits`): each renderer leaves such a partial out
   rather than let it fold back (breath's fifth, rise's and fall's octaves, harp's harmonics, the horn's, the system
@@ -206,14 +208,24 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   visitor last pressed (`pressed`, let go after 1 s by a timer, or when removed) first, so a group of switches
   sounds the one pressed. No element is kept after it leaves the page: `over`, `pending` and `pressed` are cleared
   when their subtree is removed, `opened` is a WeakSet, and `destroy()` drops the whole state.
-- **What a sighted visitor sees decides** (`shown()` in page.ts, which lists every rule): an urgent live region
-  plays `error`, and a `role=dialog` added to the page blooms, only if shown. Visible without a box of its own
-  (`display: contents`: judged by what is in it; a box of 1 px or less with overflow visible: by its content);
-  hidden by display none here or above (closed details, dialog, popover), content-visibility hidden above,
-  visibility, opacity 0 here or above, aria-hidden or inert, a 1 px box that clips, clip or clip-path to nothing,
-  or placement left of or above the page. Each has an e2e case. Known route-announcer names are a backstop only
-  (`ANNOUNCERS`). Showing an existing hidden dialog with CSS does not count (no class/style observation: too
-  costly on a busy page); the docs tell sites to use `open` with `data-sound-change` or `play('bloom')`.
+- **What a sighted visitor sees decides** (`shown()` in page.ts): an urgent live region plays `error`, and a
+  `role=dialog` added to the page blooms, only if shown. Two separate questions, neither calling the other (an
+  earlier version recursed forever on nested `display: contents`): `hiddenAround()` walks up from the element to the
+  root (aria-hidden, inert, visibility, display none, opacity 0, content-visibility hidden around it, a closed
+  details, clip or clip-path to nothing, a box of 1 px or less that hides its overflow, on any of them);
+  `rendersSomething()` measures the element, or for one with no box (`display: contents`) or a tiny box with overflow
+  visible its content with a Range, and rejects one under 2 px or left of or above the page. Only reads: a whole
+  observer batch (a burst of mutations arrives as one) forces at most one layout, plus one after each sound-switch
+  `aria-pressed` write (`reflect`). A box is read only for an element that clips. Each case is in e2e/auto.spec.ts.
+  Known route-announcer names are a backstop only (`ANNOUNCERS`). Showing an existing hidden dialog with CSS does not
+  count (no class/style observation: too costly on a busy page); the docs tell sites to use `open` with
+  `data-sound-change` or `play('bloom')`.
+- **The observer never loses a batch**: each record, each state change and each announcement is answered inside its
+  own try, so one that throws (a page's broken element) is warned about and the rest still sound.
+- **Slow renders are kept** (`rendered()` in page.ts): a play whose render took over 16 ms is kept, the last 8, keyed
+  by sound (and its definition), checked options, key, material and rate, and played again (a copy) for the same;
+  the seed is ignored for those. At 48 kHz that is drone, warmpad, achievement, poweron, airpad and gameover (llms.txt
+  says so). No worker or scheduler, deliberately.
 - **A hover needs the visitor's input since the page last changed by itself** (`inputAt`, `changedAt`,
   `scrolledAt`, `pending` in page.ts): input is the mouse moving (coordinates changed: browsers report the pointer
   over new content with unchanged ones) or the visitor scrolling (wheel, scroll keys, touch). Content added counts
@@ -333,7 +345,7 @@ made under the old name and still say `detent` there; they are not part of the p
   Safari, iOS and Android touch gestures have not been tried.
   WebKit can reopen a context after `close()` if a `resume()` was pending; `engine.close()` closes it again
   (the destroy test waits for every context to read closed).
-- Size: about 14.9 KB gzipped for the core (14.7 KB before review round 4; 13.3 KB before review round 3's folding and automatic-mode fixes; 12.8 KB before the catalogue round; 8.3 KB before automatic mode,
+- Size: about 15.2 KB gzipped for the core (14.9 KB before review round 5; 14.7 KB before round 4; 13.3 KB before review round 3's folding and automatic-mode fixes; 12.8 KB before the catalogue round; 8.3 KB before automatic mode,
   materials and the six new sounds; 11 KB before the boundary checks and debug log). The whole catalogue adds
   26.5 KB minified and gzipped (`soundfeel.more.min.js`), only when imported; one family is 1 to 9 KB
   (`dist/more/<family>.js`; sequences is the largest because it carries the instruments it plays).

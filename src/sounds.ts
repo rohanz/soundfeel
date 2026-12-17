@@ -346,7 +346,9 @@ export function guard<T extends AnySound>(def: T): T {
     const c: RenderContext = {
       ...rest,
       material: checkMaterial(context.material),
-      sampleRate: Math.round(finite('sampleRate', context.sampleRate, [8000, 192000])),
+      // Inside another sound's render the rate is that sound's, already checked (or the collecting pass's 200 Hz,
+      // which must reach the steps of a phrase too).
+      sampleRate: placingNow() ? context.sampleRate : Math.round(finite('sampleRate', context.sampleRate, [8000, 192000])),
       seed: finite('seed', context.seed, [-(2 ** 53), 2 ** 53]),
     };
     // Rendered once, with its notes placed for the rate (placing() in music.ts; a step of a phrase is placed with

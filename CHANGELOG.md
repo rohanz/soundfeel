@@ -19,9 +19,12 @@ Changed
   into what it can. A sound of several notes (a cue, a phrase, a chord) is moved as a whole where the rate can hold
   its span, so it keeps its intervals. 0.1.0 rendered such notes as silence (a chime at note 29 at 8 kHz) or with
   wrong notes. Where every note is playable nothing changes: over 3,450 test cases (every core sound at 8 to
-  96 kHz, three keys, six notes, three seeds), the 3,178 with every note playable render byte for byte as in 0.1.0.
+  96 kHz, three keys, six notes, three seeds), the 3,357 with every note playable render byte for byte as in 0.1.0.
 - A partial at or above 0.45 of the sample rate is left out, never folded back as a wrong note: `lift` and
   `settle` no longer play their quiet fifth where it would be past Nyquist (0.1.0 did, folded back).
+- `play()` keeps a sound whose computation took over 16 ms (the last 8: in the catalogue, the long pads and
+  fanfares) and plays it again for the same options, key and material, so only its first play waits. Repeats of
+  those are identical rather than varied.
 - Fast repeats are judged per sound and note, as played (an explicit chord over the note; a note rounded to its
   degree, 1 when not given): the same sound at different notes in quick succession (a chord played as several
   calls) plays every note. The same sound at the same note is turned down or dropped as before.

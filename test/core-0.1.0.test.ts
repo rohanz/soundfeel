@@ -11,7 +11,9 @@ import { keyNote, renderSound, sounds } from '../src/index';
 import { CASES, fingerprint } from './core-cases';
 import old from './core-0.1.0.json';
 
-// Whether the render placed any note somewhere other than where it asked (see playable() in src/music.ts).
+// Whether the render placed any note somewhere other than where it asked (see playable() in src/music.ts). The
+// guard's pass that only collects notes runs at COLLECT_RATE, where most notes move: it is not the render, so it is
+// left out.
 const rec = vi.hoisted(() => ({ moved: false }));
 vi.mock('../src/music', async (importOriginal) => {
   const music = await importOriginal<typeof import('../src/music')>();
@@ -19,7 +21,7 @@ vi.mock('../src/music', async (importOriginal) => {
     ...music,
     playable: (f: number, sr: number, share?: number) => {
       const g = music.playable(f, sr, share);
-      if (g !== f) rec.moved = true;
+      if (g !== f && sr !== music.COLLECT_RATE) rec.moved = true;
       return g;
     },
   };
@@ -42,8 +44,8 @@ describe('the core sounds are as in 0.1.0', () => {
       compared++;
       expect(fingerprint(s), c.id).toBe((old as Record<string, string>)[c.id]);
     }
-    // Nearly all cases are compared (3,178 of 3,450): only the highest notes, at the lower rates, are moved.
-    expect(compared).toBeGreaterThan(3100);
-    expect(moved.length).toBeLessThan(300);
+    // Nearly all cases are compared (3,357 of 3,450): only the highest notes, at the lower rates, are moved.
+    expect(compared).toBeGreaterThan(3300);
+    expect(moved.length).toBeLessThan(120);
   });
 });
