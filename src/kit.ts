@@ -6,12 +6,16 @@
 // sites, and it may change in any version (the catalogue ships in the same package, so it always matches).
 // Everything here is already in the core bundle; the object itself costs a few bytes.
 import { addMaterial, allMaterials } from './materials';
-import { chordIn, noteHz, noteIn, playable } from './music';
+import { chordIn, noteHz, noteIn, playable, playableChord } from './music';
 import { recipes } from './recipes';
 import { catalogued, CHIME_LOW, CHORD_LOW, GLIDE_LOW, guard, levelOf, mechanical, mix, PAD_LOW, register, registered, scaleBy, sounds, TINE_LOW } from './sounds';
 import { DEFAULT_FEEL, render, seeded } from './strike';
 import { renderBell, renderBloom, renderFold, renderGlide, renderTinkle } from './tones';
 
+/**
+ * Not part of the public API: what the extended catalogue (soundfeel/more) uses from the core. It may change in any
+ * version, patch releases included, without notice. Do not use it in a site; use the exported functions instead.
+ */
 export const internals = {
   register,
   registered,
@@ -26,6 +30,7 @@ export const internals = {
   chordIn,
   noteHz,
   playable,
+  playableChord,
   mix,
   scaleBy,
   levelOf,

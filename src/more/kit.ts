@@ -12,8 +12,13 @@ export const k = {
   ...internals,
   noteIn: (key: Context['key'], degree: number, low: number, sr: number) => internals.playable(internals.noteIn(key, degree, low), sr),
   chordIn: (key: Context['key'], degree: number, low: number, size: number, sr: number) =>
-    internals.chordIn(key, degree, low, size).map((f) => internals.playable(f, sr)),
+    internals.playableChord(internals.chordIn(key, degree, low, size), sr),
   noteHz: (name: string, sr: number) => internals.playable(internals.noteHz(name), sr),
+  /** A note in the key, not yet moved into the rate's range: for a sound that derives another note from it (an
+   * octave up, say) and passes that through `playable`, so the move is counted on the note actually played. */
+  unfolded: internals.noteIn,
+  /** An explicit chord (note names), each note times `by`, moved into the rate's range as one (playableChord). */
+  chordHz: (names: string[], sr: number, by = 1) => internals.playableChord(names.map((n) => internals.noteHz(n) * by), sr),
 };
 /** The share of the sample rate a partial must stay under (the core drops struck modes there too). */
 export const NYQUIST = 0.45;
@@ -114,13 +119,18 @@ export function phrase(
       const parts = steps.map((s, i) => {
         // Only options that are set are passed on: an absent option is the step's own default.
         const options: PlayOptions = {};
-        if (s.note !== undefined) options.note = (o.note ?? 1) - 1 + s.note;
+        // A tuned step plays its own degree moved by the phrase's note. A guarded sound gets the move through the
+        // context (RenderContext.shift), as the public range of `note` would clamp it (a phrase at note 29 asks its
+        // steps for 31, 33 and more, and the guard moves the whole phrase by octaves if the rate cannot play them);
+        // a step's own render function is not guarded and takes the moved degree directly.
+        const shift = s.note !== undefined ? (o.note ?? 1) - 1 : 0;
+        if (s.note !== undefined) options.note = typeof s.sound === 'function' ? s.note + shift : s.note;
         if (s.pitch !== undefined || o.pitch !== undefined) options.pitch = (s.pitch ?? 1) * (o.pitch ?? 1);
         if (s.intensity !== undefined) options.intensity = Math.min(1, s.intensity * scale);
         else if (o.intensity !== undefined) options.intensity = o.intensity;
         if (o.ring !== undefined) options.ring = o.ring;
         if (o.tone !== undefined) options.tone = o.tone;
-        const context = { ...c, seed: c.seed + (s.seed ?? i) };
+        const context = { ...c, seed: c.seed + (s.seed ?? i), ...(shift && typeof s.sound !== 'function' ? { shift } : {}) };
         const samples = typeof s.sound === 'function' ? s.sound(options, context) : s.sound.render(options, context);
         return { at: s.at * stretch, samples };
       });

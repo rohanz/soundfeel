@@ -40,7 +40,7 @@ once, high up.
 
 | function | before init() | on a server (no window) |
 | --- | --- | --- |
-| `play()`, `pad()`, `setEnabled()` | call `init()` with defaults first (so sound can start even with no `init()` in the code) | do nothing; `pad()` returns a handle that does nothing |
+| `play()`, `pad()`, `setEnabled()` | call `init()` with defaults first (so sound can start even with no `init()` in the code), sound on | do nothing; `pad()` returns a handle that does nothing |
 | `setLevel()`, `setKey()`, `setMaterial()` | do nothing (but still throw on a bad value) | do nothing |
 | `isEnabled()` | `false` | `false` |
 | `destroy()` | nothing | nothing |
@@ -48,6 +48,14 @@ once, high up.
 
 After `destroy()`, a later `play()` (a pending fetch's callback, say) starts a new instance with defaults. To be
 sure nothing sounds, use `allow: () => false`, not the absence of `init()`.
+
+So a site with its own sound switch, or any option of its own (`enabled: false` above all), must call `init()` with
+them before any of its code calls `play()`, on every page: a `play()` that comes first starts the library with
+sound on, and the later `init()` cannot take back a sound already played.
+
+There is no attribute for a sound's off version: `data-sound-off` silences, it does not choose the off version.
+The off version plays by itself when a state turns off (`data-sound-change` and automatic mode), or from code with
+`play(name, { off: true })`.
 
 ### What a bad value does
 
@@ -89,9 +97,9 @@ size of the page. `init({ auto: false })` turns it off and leaves only the attri
 | `<input type=radio>`, `<select>` | `tap` |
 | `<input type=range>` with 20 steps or fewer ((max - min) / step <= 20) | `tick` at each step; finer sliders are silent |
 | `<details>` opening and closing | `lift`, rising open and falling closed |
-| `<dialog>` opening and closing (including one added already open, and one removed while open); a `role=dialog`/`role=alertdialog` added to the page visible, and removed again | `bloom` opening, `fold` closing; one added to or removed from inside `data-sound-off` is silent; one opened or closed in place is judged by where it is at that moment; its own `data-sound-change` always wins |
+| `<dialog>` opening and closing (including one added already open, and one removed while open); a `role=dialog`/`role=alertdialog` added to the page shown (not one added hidden by `display`, `visibility`, `opacity: 0`, `aria-hidden` or `inert`, such as a lightbox that is always in the page), and removed again | `bloom` opening, `fold` closing; one added to or removed from inside `data-sound-off` is silent; one opened or closed in place is judged by where it is at that moment; its own `data-sound-change` always wins |
 | a submit the browser refuses because a field is invalid | `error` (instead of the click) |
-| text appearing in a `role=alert` or `aria-live=assertive` region | `error` |
+| text appearing in a `role=alert` or `aria-live=assertive` region shown on the page (not one visually hidden for screen readers alone: a box of a pixel or less, or clipped to nothing, as a client-side router's route announcer is) | `error` |
 | a `draggable=true` element picked up; something dropped on a drop target | `pickup`; `knock` |
 
 Silent: typing, focus, scrolling, page load, fine sliders, polite live regions (`role=status`,
@@ -105,7 +113,8 @@ One sound per action is done by timing, not by tracking actions, and these are i
 | --- | --- |
 | the automatic click waits 10 ms | it plays only if no sound at all was asked for (by anything: a state change, a dialog, your handler's `play()`, even one that turned out silent) since the press. So `play('copy')` in the click handler replaces the click; `play()` after an `await` usually comes later and does not |
 | automatic answers under 60 ms apart | are one action (a menu button expanding as its menu appears): only the first plays. A state change later than that plays after the click |
-| the same sound under 14 ms after itself | is dropped; faster repeats than about 90 ms apart are turned down (to 0.4 at the fastest), so a quick run keeps a steady loudness |
+| the same sound at the same note (or chord) under 14 ms after itself | is dropped; faster repeats than about 90 ms apart are turned down (to 0.4 at the fastest), so a quick run keeps a steady loudness. The same sound at different notes is not a repeat: a chord played as three `play('tine', { note })` calls sounds as three notes |
+| one press that changes several states (a group of switches, one turning on and another off) | the element pressed sounds; the others are the same action |
 
 So a press whose outcome comes from a request is the click and then, later, the outcome: two sounds for two
 moments. Whether to keep the click is a judgement about how long the wait feels (see "How to use it well").
@@ -151,14 +160,16 @@ What counts as a change (for automatic mode and `data-sound-change` alike):
 | setting `.checked` or `.value` from code | no: the browser fires no event (dispatch one if it should sound) |
 | `aria-pressed`, `aria-checked`, `aria-expanded`, `aria-selected` set to a new value, by anyone | yes; "true" is on, anything else ("false", "mixed", removed) is off |
 | the `open` attribute appearing or going (`<details>`, `<dialog>`) | yes |
-| a `role=dialog`/`role=alertdialog` element added to the page visible, or a `<dialog>` added already open; either removed after that | yes (bloom, fold), once each; hiding an existing one with CSS or `hidden` does not count |
+| a `role=dialog`/`role=alertdialog` element added to the page shown, or a `<dialog>` added already open; either removed after that | yes (bloom, fold), once each. One added hidden (`display`, `visibility`, `opacity: 0`, `aria-hidden`, `inert`) does not count, and neither does showing or hiding an existing one with CSS or `hidden`: give it `data-sound-change="bloom"` and an `open` attribute, or `play('bloom')` from the code that shows it |
 | text added or changed inside a `role=alert`/`aria-live=assertive` region, or an alert added with text in it (alone or inside something added) | yes (`error`); emptying it is silent |
 | the same inside a polite region (`role=status`, `aria-live=polite`) | only with `data-sound-change` on the region |
 | the page's first render | never |
 
 - `data-sound-hover="NAME"`: plays NAME as a mouse pointer arrives on the element. Moving within the element, or
-  onto marked elements nested inside it, does not play again. Not on touch. Scrolling under a still mouse counts:
-  an element arriving under the pointer highlights and clicks, once each, turned down when they come fast.
+  onto marked elements nested inside it, does not play again. Not on touch. The visitor scrolling under a still
+  mouse (a wheel, or the keys that scroll) counts: an element arriving under the pointer highlights and clicks,
+  once each, turned down when they come fast. The page putting an element under a still mouse (a client-side page
+  change, content added or replaced, the page scrolling itself) does not, until the mouse moves.
   Leaving the element, the root or the window and coming back counts as arriving again. Empty (or "true") means
   `detent`.
 - `data-sound-press="NAME"`: plays NAME on click (mouse, touch, or Enter/Space on a focused button or link). If
@@ -274,6 +285,9 @@ Types exported: `InitOptions`, `PlayOptions`, `PadOptions`, `PadHandle`, `SoundN
 (the core's four), `MaterialName` (those or a catalogue material's name: what the material options accept), `Recipe`,
 `Part`, `Mode`, `Noise`, `Feel`.
 
+`internals` is also exported, for the extended catalogue only: it is not an API, and it may change in any version
+without notice. Do not use it in a site.
+
 ## The sounds
 
 Levels are peaks at default settings (full scale is 1). Every sound was chosen by ear and is balanced against the
@@ -384,6 +398,12 @@ fifth above it (wide at the bottom), colour notes on top. Major-third chords are
 notes are a semitone apart, and the fifth is a perfect fifth except on the one diminished degree (7 in major, 2 in
 minor). A custom scale uses the same scale steps, without those guarantees: a scale with close steps gives close
 chords.
+
+`note` takes -21 to 29. Where a note is too high or too low for the sample rate to play (above 0.38 of the rate,
+at most 20 kHz, or under 20 Hz: note 29 of a chime at 8 kHz, note -21 in a one-note scale), the sound is moved by
+whole octaves until it can be played, all its notes together, so a cue or a phrase keeps its tune. An explicit
+chord is moved the same way, as one. Notes the rate can play are never moved. `keyNote()`, `keyChord()` and
+`noteHz()` answer in the abstract and are not moved.
 
 Good habits: one key for the whole site. A chord per section (home on 1, then 4, 5, 6 or 2 for others). Runs of
 notes that only rise. Keep chimes and swells in the same key, which happens by itself unless you pass `chord`.

@@ -110,22 +110,30 @@ function addMode(out: Float32Array, start: number, push: Float32Array, mode: Mod
   const settle = Math.exp(-1 / (((mode.glideMs ?? 1) / 1000) * sr));
   let y1 = 0;
   let y2 = 0;
+  // A glide from past 0.45 of the rate is silent until it comes under it, then fades in over 2 ms: held at the top
+  // of the range meanwhile (as the resonator is, to stay stable), it would be a tone the mode never has. A glide
+  // that starts under 0.45 renders as in 0.1.0.
+  const top = 2 * Math.PI * 0.45;
+  let open = w * (1 + offset) < top ? 1 : 0;
+  const opening = 1 / Math.max(1, 0.002 * sr);
   for (let n = start; n < out.length; n++) {
     if (offset !== 0) {
       a1 = 2 * r * Math.cos(Math.min(w * (1 + offset), 2.8));
       offset = Math.abs(offset) < 1e-4 ? 0 : offset * settle;
     }
+    if (open < 1 && w * (1 + offset) < top) open = Math.min(1, open + opening);
     const x = n - start < push.length ? push[n - start] : 0;
     const y = x + a1 * y1 + a2 * y2;
     y2 = y1;
     y1 = y;
-    out[n] += y * scale;
+    out[n] += y * scale * open;
   }
 }
 
 // Adds a puff of noise: white noise shaped by a quick fade-in and a natural
 // die-away, then band-passed so it has a colour instead of a hiss.
 function addNoise(out: Float32Array, start: number, noise: Noise, g: number, random: () => number, sr: number) {
+  // A band centred past 0.45 of the rate is held there, as in 0.1.0: a click as bright as the rate allows.
   const w = (2 * Math.PI * Math.min(noise.f, sr * 0.45)) / sr;
   const alpha = Math.sin(w) / (2 * noise.q);
   const b0 = alpha / (1 + alpha);

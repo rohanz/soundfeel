@@ -37,7 +37,8 @@
   "files": [
     "dist",
     "llms.txt",
-    "SKILL.md"
+    "SKILL.md",
+    "CHANGELOG.md"
   ],
   "keywords": [
     "sound",

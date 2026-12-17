@@ -96,10 +96,15 @@ type State = {
   unlock: AbortController; // ends the wait for a first gesture
   observer: MutationObserver;
   pads: Set<Pad>;
-  last: Map<string, number>; // when each sound last played, for rapidGain
+  last: Map<string, number>; // when each sound (at each note or chord) last played, for rapidGain
   warned: Set<string>;
   active: number; // when the pointer last moved, or the page was scrolled or typed in
   over: Element | null; // the hover element the pointer is in
+  // Hovering needs the pointer to have moved since what is under it appeared (see the pointerover listener):
+  at?: { x: number; y: number }; // where the mouse last was, from its own events
+  held: boolean; // the page's content changed since the mouse last moved or the visitor scrolled
+  pending: Element | null; // a hover element that arrived under a held pointer: it sounds when the pointer moves
+  pressed?: { el: Element; at: number }; // what the visitor last pressed (a pointer down or a key), and when
   wasAway: boolean;
   idle?: ReturnType<typeof setTimeout>;
 };
@@ -227,6 +232,25 @@ function playFrom(el: Element, kind: keyof typeof DEFAULTS, off = false) {
   playAs(name, { ...modifiers(el), off }, el);
 }
 
+// A hover element's sound: its own data-sound-hover, or the automatic one.
+function hover(st: State, el: Element) {
+  if (el.hasAttribute('data-sound-hover')) playFrom(el, 'hover');
+  else if (isAuto(st, el, DEFAULTS.hover)) playAs(DEFAULTS.hover, modifiers(el), el);
+}
+
+// Keys that scroll the page.
+const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' ']);
+
+// Records where the mouse is; true if it has moved since its last event (the first counts as moving). A browser
+// reports the pointer over new content under a still mouse with the same coordinates, so that is not a move.
+function moved(st: State, e: PointerEvent): boolean {
+  const was = st.at;
+  st.at = { x: e.clientX, y: e.clientY };
+  if (was && was.x === e.clientX && was.y === e.clientY) return false;
+  st.held = false;
+  return true;
+}
+
 // Whether automatic mode may sound `el`: it is on, the element has no attributes of its own, nothing around it
 // says data-sound-off, and it is not disabled.
 // With `name`, a refusal by data-sound-off or disabling is logged in debug mode (the element would otherwise sound).
@@ -265,6 +289,9 @@ function observed(records: MutationRecord[]) {
   if (!st) return;
   const announced = new Set<Element>();
   const arrivedOpen = new Set<Element>(); // dialogs that bloomed as they were added in this batch
+  // State changes in this batch, answered after it in an order that puts the one the visitor pressed first: one
+  // press that turns one switch on and another off sounds the one pressed, not the first in page order.
+  const changes: { el: Element; run: () => void }[] = [];
   for (const r of records) {
     if (r.type === 'attributes') {
       const el = r.target as Element;
@@ -279,8 +306,11 @@ function observed(records: MutationRecord[]) {
       }
       // A tab losing its selection is the other half of another one gaining it: one sound, not two.
       if (el.hasAttribute('data-sound-change')) {
-        if (on || r.attributeName !== 'aria-selected') answer(el, null, !on);
-      } else autoAnswer(el, stateChoice(el, r.attributeName!, on));
+        if (on || r.attributeName !== 'aria-selected') changes.push({ el, run: () => answer(el, null, !on) });
+      } else {
+        const choice = stateChoice(el, r.attributeName!, on);
+        if (choice) changes.push({ el, run: () => autoAnswer(el, choice) });
+      }
       continue;
     }
     // Text changing inside a live region is an announcement.
@@ -291,13 +321,16 @@ function observed(records: MutationRecord[]) {
     // Only what was added is looked at, never the whole root again: a page that adds many elements pays per element.
     for (const node of r.addedNodes) {
       if (!(node instanceof Element)) continue;
+      st.held = true; // new content: what lands under a still mouse does not hover until it moves
       reflect(node); // a sound switch may have arrived with a page swap
       // A live region added with its text already in, alone or inside something added with it, is announced as it
       // arrives: an alert always, a polite region when it carries data-sound-change (see `announced` below).
       for (const region of within(node, LIVE)) if (region.matches(URGENT) || region.hasAttribute('data-sound-change')) announced.add(region);
       // Dialogs that arrive open: a role=dialog added visible, or a <dialog> added with its open attribute.
       for (const dialog of within(node, ARRIVING_OPEN)) {
-        if (dialog.checkVisibility?.() === false) continue; // added but hidden: not opened yet
+        // Added but not shown (an always-present lightbox, hidden until used): not opened. Its opening is the
+        // `open` attribute, or the site's own sound (data-sound-change or play('bloom')): see the docs.
+        if (!shown(dialog)) continue;
         arrivedOpen.add(dialog);
         // A dialog that is silenced where it opens stays silent when it closes: it is only remembered as opened if
         // its opening could sound.
@@ -320,10 +353,34 @@ function observed(records: MutationRecord[]) {
       }
     }
   }
+  const by = st.pressed && performance.now() - st.pressed.at < PRESS_MEMORY_MS ? st.pressed.el : null;
+  const pressed = (el: Element) => by !== null && (el === by || el.contains(by) || by.contains(el));
+  for (const c of [...changes.filter((c) => pressed(c.el)), ...changes.filter((c) => !pressed(c.el))]) c.run();
   for (const region of announced) {
     if (!region.textContent?.trim()) continue; // emptied, not announced
-    answer(region, region.matches(URGENT) ? { name: 'error' } : null);
+    // An urgent region sounds automatically only where a sighted visitor sees it: one hidden for screen readers
+    // alone (a framework's route announcer, which reads out each new page's title) is not an alert on the page.
+    // Its own data-sound-change still plays.
+    answer(region, region.matches(URGENT) && shown(region) && !region.closest(ANNOUNCERS) ? { name: 'error' } : null);
   }
+}
+
+// How long a press is remembered as the cause of the state changes that follow it.
+const PRESS_MEMORY_MS = 1000;
+// Route announcers some frameworks add, matched by name only as a backstop: each is also visually hidden, which is
+// the rule (shown(), below).
+const ANNOUNCERS = '.astro-route-announcer, next-route-announcer, #__next-route-announcer__, #gatsby-announcer, #svelte-announcer';
+
+// Whether `el` is shown to a sighted visitor: rendered (not display:none, visibility:hidden or fully transparent,
+// itself or above), not hidden from everyone (aria-hidden, inert), and not visually hidden (the screen-reader-only
+// pattern: a box of a pixel or less, or clipped to nothing).
+function shown(el: Element): boolean {
+  if (el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return false;
+  if (el.closest('[aria-hidden=true], [inert]')) return false;
+  const box = el.getBoundingClientRect();
+  if (box.width <= 1 || box.height <= 1) return false;
+  const style = getComputedStyle(el);
+  return style.clipPath !== 'inset(50%)' && !/^rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)$/.test(style.clip);
 }
 
 // What can arrive already open, and what can leave while open (a <dialog> opened by its attribute included).
@@ -376,6 +433,8 @@ export function init(options: Omit<InitOptions, 'material'> & { material?: Mater
     warned: new Set(),
     active: -1e9,
     over: null,
+    held: false,
+    pending: null,
     wasAway: false,
   };
   s = st;
@@ -428,14 +487,35 @@ export function init(options: Omit<InitOptions, 'material'> & { material?: Mater
       // counts: the browser reports the pointer over each new element as the page moves (at its own pace, not per
       // pixel), the element highlights, and the click follows the highlight. Once per element, and a fast run of
       // them is turned down by rapidGain like any other.
+      // But content appearing under a still mouse does not (a client-side page change draws the new page's link
+      // where the pointer rests): that element sounds only once the mouse moves (see pointermove below).
+      if (event.pointerType === 'mouse') moved(st, event);
       if (el && el !== st.over && event.pointerType === 'mouse') {
-        if (el.hasAttribute('data-sound-hover')) playFrom(el, 'hover');
-        else if (isAuto(st, el, DEFAULTS.hover)) playAs(DEFAULTS.hover, modifiers(el), el);
+        if (st.held) st.pending = el;
+        else hover(st, el);
       }
+      if (el !== st.over && el !== st.pending) st.pending = null;
       st.over = el;
     },
     { signal },
   );
+  root.addEventListener(
+    'pointermove',
+    (e) => {
+      const event = e as PointerEvent;
+      if (event.pointerType !== 'mouse' || !moved(st, event)) return;
+      if (st.pending && st.pending === st.over) hover(st, st.pending);
+      st.pending = null;
+    },
+    { signal },
+  );
+  // The visitor scrolling (a wheel, or the keys that scroll) moves the page under a still mouse on purpose: what
+  // arrives under it sounds. A page scrolling itself (to the top after a page change) does not count.
+  window.addEventListener('wheel', () => void (st.held = false), { passive: true, signal });
+  window.addEventListener('keydown', (e) => SCROLL_KEYS.has(e.key) && void (st.held = false), { signal });
+  // What the visitor pressed, so a press that changes several states sounds the one they pressed (see observed).
+  for (const type of ['pointerdown', 'keydown'])
+    root.addEventListener(type, (e) => e.target instanceof Element && void (st.pressed = { el: e.target, at: performance.now() }), { capture: true, signal });
   // Leaving the root (or the window) forgets the hover element, so coming straight back to it sounds again.
   root.addEventListener(
     'pointerout',
@@ -554,10 +634,14 @@ function playAs(name: string, options: PlayOptions, from?: Element): void {
   // A context the browser has not let run yet would play this late, all at once: skip it unless in a gesture.
   if (st.ctx.state !== 'running' && !activated()) return trace(st, name, from, waiting);
 
+  // A fast repeat is the same sound at the same note: a chord played as several calls (one sound, different notes)
+  // is not a repeat. The options are not checked yet (that is below), so nothing here may throw.
   const now = performance.now();
-  const gain = rapidGain(now - (st.last.get(name) ?? -Infinity));
+  const same = `${name} ${String(o.note ?? '')} ${Array.isArray(o.chord) ? o.chord.join(' ') : ''}`;
+  if (st.last.size > 256) st.last.clear(); // bounded: chords from code can be any strings
+  const gain = rapidGain(now - (st.last.get(same) ?? -Infinity));
   if (gain === 0) return trace(st, name, from, 'the same sound played a moment ago');
-  st.last.set(name, now);
+  st.last.set(same, now);
   try {
     const checked = checkOptions(o); // throws on a value that is not a finite number: warned below
     const samples = def.render(checked, { key: st.key, material: st.material, sampleRate: st.ctx.sampleRate, seed: (plays++ * 7919 + Math.random() * 1e9) | 0 });

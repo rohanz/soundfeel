@@ -82,8 +82,8 @@ export const swells: Record<string, Entry> = family({
       const i = clamp01(o.intensity ?? 0.5);
       const tone = o.tone ?? 1;
       const tonic = k.noteIn(c.key, o.note ?? 1, GLIDE_LOW, c.sampleRate);
-      // The fifth, an octave above (or in the tonic's octave when that would not fit at this rate).
-      const from = k.playable(k.noteIn(c.key, (o.note ?? 1) + 4, GLIDE_LOW, c.sampleRate) * 2, sr);
+      // The fifth, an octave above. Where that is past what the rate can play, the guard moves the whole fall down.
+      const from = k.playable(k.unfolded(c.key, (o.note ?? 1) + 4, GLIDE_LOW) * 2, sr);
       const seconds = o.seconds ?? 0.9;
       const out = new Float32Array(Math.max(2, Math.round(seconds * sr)));
       const glide = 0.4 * seconds; // reaches the tonic here

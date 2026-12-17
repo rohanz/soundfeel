@@ -53,6 +53,8 @@ If you cannot ask, use: off by default, 'C major', plastic, sound on all devices
   remembered choice overrides it), once per page load, where it runs in the browser. In React, inside a `useEffect` in
   the root component (in Next.js, a small `'use client'` component rendered in the root layout), returning
   `destroy`. On the server `init()` does nothing, so a call only in server code means no sound at all.
+  It must run before any `play()` in the site's own code: a `play()` with no `init()` before it starts the library
+  with sound on, ignoring the owner's `enabled: false`.
 
 That alone gives: navigation and card-title links click on hover, buttons click on press, checkboxes and
 switches sound like switches, disclosures and dialogs swell open and closed, refused submits and alerts play

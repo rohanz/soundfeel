@@ -74,6 +74,10 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   `site2/` (round 2, automatic mode) are what a fresh agent made of it given only the packed package (`npm pack`,
   unpacked to `package/`) and the instruction "add tasteful sound to this site". To re-run: copy `site-original`
   to a new folder, pack and unpack, and give a fresh agent only those two folders. Not part of the package.
+- `test/pitch.test.ts` and `test/spectra.ts`: the note and alias sweep (see the rules below). `test/core-0.1.0.test.ts`
+  with `test/core-0.1.0.json` and `test/core-cases.ts`: the core's renders against 0.1.0's own; the data was written
+  by `scripts/core-0.1.0.ts` run in a checkout of the 0.1.0 commit (38eab2a), not to be regenerated from current code.
+- `CHANGELOG.md`: changes per version, in the package.
 - `README.md`, `llms.txt`, `SKILL.md`: public docs. `llms.txt` is the full reference; `SKILL.md` is the procedure
   for an agent adding sound to a site.
 
@@ -128,22 +132,40 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   the registered definition. `e2e/import-forms.spec.ts` imports each family alone, with the full catalogue in both
   orders, and alone with the catalogue, in fresh Node processes, and requires identical samples (extreme options
   too) and the registered definition everywhere. A new family file must use `family()`.
-- **Notes reach renderers folded into what the sample rate can play.** `playable(f, sr)` (`src/music.ts`) moves a
-  frequency by octaves into 20 Hz to 0.38 of the sample rate (at most 20 kHz). Every catalogue route from a note,
-  degree, key or chord name to Hz goes through it: `k.noteIn`, `k.chordIn` and `k.noteHz` in `src/more/kit.ts`
-  take the sample rate and fold, and the core's `mechanical()` folds tuned recipes (so catalogue struck sounds,
-  which render through it, are covered, and recipeOf/define round-trips stay identical). Core sounds at ordinary
-  notes never reach the bounds, so they are unchanged. On top of the fold, a renderer drops each overtone at or
-  above `NYQUIST` (0.45) of the rate with `fits(f, sr)` (breath's fifth, rise's and fall's octaves, harp's
-  harmonics, epiano's FM depth, the system voice's glide start) rather than let it fold back as a wrong note.
-  A renderer with its own limit on top (pluck needs at least 2.6 samples per period) enforces it itself.
-  `test/more-limits.test.ts` sweeps every catalogue sound at both note ends in far-reaching and custom keys, at 8 and
-  48 kHz, for finiteness, peak, length and time. `test/more-pitch.test.ts` renders every tuned catalogue sound at
-  8, 22.05, 44.1, 48, 96 and 192 kHz at both note ends and requires it audible, and the steady ones within 5 cents
-  of the folded target; it also checks the plucked string at short periods and that no overtone aliases.
-- **The plucked string's allpass is tuned at the string's frequency**: a = sin(w(1-d)/2) / sin(w(1+d)/2), not
-  (1-d)/(1+d), which is exact only at 0 Hz. Below about 5 samples a period the averaging loop filter damps the
-  note too fast to have a pitch; that is accepted, not mistuned.
+- **Every note goes through `playable()`, and a sound moves as a whole.** `playable(f, sr)` (`src/music.ts`) moves
+  a frequency by octaves into 20 Hz to 0.38 of the sample rate (at most 20 kHz); `playableChord` moves a chord as
+  one, keeping its voicing. Every route from a note, degree, key or chord name to Hz goes through them, core and
+  catalogue: the core's chimes, swells, cues, tuned recipes (`mechanical()`) and pad, and the catalogue's `k.noteIn`,
+  `k.chordIn`, `k.chordHz`, `k.noteHz` (all take the sample rate). Not the query helpers (`keyNote`, `keyChord`,
+  `noteHz`). `playable` counts the octaves it moves notes by; the guard on every sound (`guard()` in
+  `src/sounds.ts`) renders inside `counting()` and, if notes had to move, renders again whole octaves of the key
+  nearer, keeping the attempt that moved least, so a cue, phrase or chord keeps its intervals. A render inside
+  another (a phrase's step) leaves this to the outer one (`counted()`). A phrase passes its transposition to a
+  guarded step as `RenderContext.shift`, applied after the public `note` range (-21..29), so a phrase at note 29
+  asks for 31, 33 and so on instead of clamping each step back to 29. A sound that derives one note from another
+  (an octave up) must derive it from the unfolded note (`k.unfolded`) and pass it through `playable`, so the move is
+  counted. At notes the rate can play nothing moves and every sound renders once, as written:
+  `test/core-0.1.0.test.ts` holds the core to 0.1.0's own renders there (data from `scripts/core-0.1.0.ts`).
+- **Nothing is made at or above 0.45 of the rate** (`NYQUIST`, `fits`): each renderer leaves such a partial out
+  rather than let it fold back (breath's fifth, rise's and fall's octaves, harp's harmonics, the horn's, the system
+  voice's glide start, the glide's fifth in `renderGlide`, a struck mode or one gliding down from past it in
+  `addMode`). epiano's FM is a sum of harmonics with Bessel weights where the rate cannot hold all of them (plain FM
+  has no last harmonic). A catalogue noise band (`bandpass` in pads.ts) centred past 0.45 is held there and faded
+  out by 0.55. A struck recipe's noise centred past it is held at 0.45 as in 0.1.0 (a click as bright as the rate
+  allows; changing it would change 0.1.0's renders). A renderer that draws random numbers per partial draws them
+  before deciding to leave one out, so every rate gives the others the same phases (drone).
+- **The plucked string** folds its note to 0.2 of the rate (5 samples a period, through `playable` so a phrase of
+  plucks moves as one): shorter strings die within 2 ms in the averaging filter and leave a thump. Its allpass is
+  tuned at the string's frequency: a = sin(w(1-d)/2) / sin(w(1+d)/2), not (1-d)/(1+d), exact only at 0 Hz.
+- **The sweep that holds all this**: `test/pitch.test.ts` renders every sound that takes a note, core and
+  catalogue (and every sound that takes a chord, with chords at both ends of the note names), at 8, 22.05, 44.1,
+  48, 96 and 192 kHz, in three keys, at notes -21, 1, 15 and 29: audible; the steady ones within 5 cents of the
+  note asked for; every one in shape (the attempt kept moved no note on its own, unless its notes span more than
+  the rate can play); and, at the two ends and up to 96 kHz, free of aliasing against the same sound rendered at
+  four times the rate with its notes placed alike (`test/spectra.ts` says exactly what counts). It takes about four
+  minutes; `RATES=8000,22050 npx vitest run test/pitch.test.ts` runs it at chosen rates while working. An alias that
+  overlaps a component the sound really has is invisible to that band comparison: the glide's fifth was one, and
+  has its own case under "reported cases". `test/more-limits.test.ts` still sweeps finiteness, peak, length and time.
 - **One core per page.** Every npm entry point (`soundfeel`, `soundfeel/min`, `soundfeel/more`,
   `soundfeel/more/<family>`) resolves to dist/index.js for the core. `soundfeel/min` is kept for 0.1.0 code and maps
   to index.js too. dist/soundfeel.min.js and dist/soundfeel.more.min.js are a pair carrying their own core, for a
@@ -176,7 +198,20 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   `nameOf` there.
 - **One sound per action** is enforced in `page.ts`: the automatic click on a button waits 10 ms (WebKit closes a
   form dialog a task after the click) and is skipped if anything was played since the press (`playedAt` against the event's own `timeStamp`); automatic answers within
-  60 ms of each other are one (`answeredAt`).
+  60 ms of each other are one (`answeredAt`). State changes in one observer batch are answered with the element the
+  visitor last pressed (`pressed`, kept 1 s) first, so a group of switches sounds the one pressed.
+- **What a sighted visitor sees decides** (`shown()` in page.ts): an urgent live region plays `error` only if it
+  is shown (not display/visibility/opacity hidden, not aria-hidden or inert, larger than 1 px and not clipped to
+  nothing), so a router's visually hidden route announcer is silent; known announcer names are a backstop only
+  (`ANNOUNCERS`). A `role=dialog` added to the page blooms only if shown. Showing an existing hidden dialog with CSS
+  does not count (no class/style observation: too costly on a busy page); the docs tell sites to use `open` with
+  `data-sound-change` or `play('bloom')`.
+- **Hover needs a moving mouse** (`held`, `pending`, `moved()` in page.ts): content added to the page holds hover
+  until the mouse moves (an element that arrived under it then sounds); the visitor's wheel or scroll keys release
+  it, so scrolling under a still pointer still sounds. Browsers report the pointer over new content with
+  unchanged coordinates, which is how a move is told from a page change.
+- **Fast repeats are per sound and note** (`last` in playAs): the same sound at different notes is a chord, not a
+  repeat. At defaults (no note) nothing changed from 0.1.0.
 - **Numbers are checked once, at the public boundary** (`src/limits.ts`). Not finite: a `RangeError` naming the
   option (`play()` turns it into one warning; an attribute is ignored). Finite but out of range: clamped. Every
   sound's `render` is wrapped by `guard()` in `sounds.ts`, so options, sample rate and seed are checked whoever
@@ -240,7 +275,13 @@ made under the old name and still say `detent` there; they are not part of the p
   catalogue (0.1.0 is the core alone). The first outside review of 0.2.0 (2026-12-18) found unbounded notes in the
   plucked string, unguarded definitions depending on import order, a widened core `family` type, `define()` able to
   shadow catalogue names, and textures whose recipes did not round-trip; all fixed with tests, approved sounds
-  unchanged at their defaults.
+  unchanged at their defaults. Rounds 2 and 3 found notes the sample rate cannot play (silent or aliased at high
+  notes and low rates, phrases collapsing at the note ceiling, FM and glide partials folding back) and four
+  automatic-mode bugs from integrating into a site with a client-side router (route announcer playing `error`,
+  hover after a page change, a hidden dialog blooming at load, a switch group sounding the wrong switch). The
+  integration also asked again for a switch-state change event and a configurable storage key: still deferred. All
+  fixed with tests; `CHANGELOG.md` lists what changed from 0.1.0. Keep `CHANGELOG.md` up to date with each
+  version, short and factual.
 - **A `variation` option** (how much each hit varies; asked about 2026-12-18, not built). The plan: one multiplier,
   default 1, on every per-hit amount in `strike.ts` (`renderRaw`: whole-sound pitch drift 1.2%, per-mode pitch
   0.8%, contact 12%, mode decay 8%, mode balance 12%, noise pitch 5%, each part's `jitter`; `render`: level 10%).
@@ -276,7 +317,7 @@ made under the old name and still say `detent` there; they are not part of the p
   Safari, iOS and Android touch gestures have not been tried.
   WebKit can reopen a context after `close()` if a `resume()` was pending; `engine.close()` closes it again
   (the destroy test waits for every context to read closed).
-- Size: about 13.3 KB gzipped for the core (12.8 KB before the catalogue round; 8.3 KB before automatic mode,
+- Size: about 14.7 KB gzipped for the core (13.3 KB before review round 3's folding and automatic-mode fixes; 12.8 KB before the catalogue round; 8.3 KB before automatic mode,
   materials and the six new sounds; 11 KB before the boundary checks and debug log). The whole catalogue adds
   26.5 KB minified and gzipped (`soundfeel.more.min.js`), only when imported; one family is 1 to 9 KB
   (`dist/more/<family>.js`; sequences is the largest because it carries the instruments it plays).

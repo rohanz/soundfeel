@@ -99,17 +99,66 @@ export const HIGHEST_SHARE = 0.38;
 export const HIGHEST_HZ = 20000;
 /**
  * A note's frequency moved by whole octaves (so it stays in the key) into what can be played at this sample rate:
- * LOWEST_HZ to HIGHEST_SHARE of the rate (at most HIGHEST_HZ). A degree within the limits can still be far outside (note -21 in a one-note
- * scale is 21 octaves down; note 29 is above Nyquist at 8 kHz). Used for tuned recipes and every catalogue note; the
- * core's chimes, swells and cues keep their own handling (they drop what is above Nyquist), unchanged since 0.1.0.
- * A note already inside is returned as it is, so the designed sounds are untouched.
+ * LOWEST_HZ to HIGHEST_SHARE of the rate (at most HIGHEST_HZ), or to `share` of it for a voice that needs more
+ * samples per period (the plucked string). A degree within the limits can still be far outside (note -21 in a one-note
+ * scale is 21 octaves down; note 29 is above Nyquist at 8 kHz). Used wherever a sound turns a note into Hz: tuned
+ * recipes, the core's chimes, swells and cues, the pad, and every catalogue note. Not by the query helpers
+ * (keyNote, keyChord, noteHz), which answer in the abstract. A note already inside is returned as it is, so the
+ * designed sounds are untouched.
  */
-export function playable(f: number, sr: number): number {
-  const top = Math.min(HIGHEST_SHARE * sr, HIGHEST_HZ);
+export function playable(f: number, sr: number, share = HIGHEST_SHARE): number {
+  const top = Math.min(share * sr, HIGHEST_HZ);
   if (!(f > 0 && f < Infinity)) return LOWEST_HZ; // unreachable from checked options; the loops below must end
-  while (f < LOWEST_HZ) f *= 2;
-  while (f > top) f /= 2;
+  let octaves = 0;
+  for (; f < LOWEST_HZ; f *= 2) octaves++;
+  for (; f > top; f /= 2) octaves--;
+  note(octaves, 1);
   return f;
+}
+
+/**
+ * A chord moved into what the rate can play as one: every note by the same octaves, so it keeps its voicing. Only a
+ * chord wider than the playable range (seven octaves and more at 8 kHz) has its notes folded one by one.
+ */
+export function playableChord(notes: number[], sr: number): number[] {
+  const top = Math.min(HIGHEST_SHARE * sr, HIGHEST_HZ);
+  let [lo, hi] = [Math.min(...notes), Math.max(...notes)];
+  let by = 1;
+  for (; hi * by > top && lo * by >= 2 * LOWEST_HZ; by /= 2);
+  for (; lo * by < LOWEST_HZ && hi * by <= top / 2; by *= 2);
+  // Moving the chord as one keeps its voicing, so it is not counted as a move (below); a note playable() still
+  // has to fold on its own is.
+  return notes.map((f) => playable(f * by, sr));
+}
+
+// Octaves playable() and playableChord() have moved notes by, up and down in all, and the most any one note was
+// moved, while counting (below). Rendering is synchronous, so one counter for the module is enough.
+let moved = { up: 0, down: 0, most: 0 };
+let depth = 0;
+function note(octaves: number, notes: number) {
+  if (octaves > 0) moved.up += octaves * notes;
+  else moved.down -= octaves * notes;
+  moved.most = Math.max(moved.most, Math.abs(octaves));
+}
+
+/** Whether a count is running: a render inside another (a phrase's step) leaves keeping the tune to the outer one. */
+export const counted = () => depth > 0;
+
+/**
+ * Runs `render` and says by how many octaves playable() had to move the notes it asked for. The guard on every sound
+ * (src/sounds.ts) uses this to move the whole sound by octaves instead, so its notes keep their intervals.
+ */
+export function counting<T>(render: () => T): { value: T; up: number; down: number; most: number } {
+  const outer = moved;
+  moved = { up: 0, down: 0, most: 0 };
+  depth++;
+  try {
+    const value = render();
+    return { value, ...moved };
+  } finally {
+    depth--;
+    moved = outer;
+  }
 }
 
 export function noteIn(scale: Scale, degree: number, low: number): number {

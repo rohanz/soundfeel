@@ -28,6 +28,9 @@ export function bandpass(q: number, sr: number) {
   let ic2 = 0;
   const kq = 1 / q;
   return (x: number, f: number) => {
+    // A band centred past 0.45 of the rate cannot be tuned there: it is held at 0.45 and faded out as its centre
+    // goes on up (gone by 0.55), rather than sounding at the top of the range as a tone the sound does not have.
+    const fade = Math.min(1, Math.max(0, (0.55 * sr - f) / (0.1 * sr)));
     const g = Math.tan((Math.PI * Math.min(Math.max(f, 20), 0.45 * sr)) / sr);
     const a1 = 1 / (1 + g * (g + kq));
     const v3 = x - ic2;
@@ -35,7 +38,7 @@ export function bandpass(q: number, sr: number) {
     const v2 = ic2 + g * v1;
     ic1 = 2 * v1 - ic1;
     ic2 = 2 * v2 - ic2;
-    return v1;
+    return v1 * fade;
   };
 }
 
@@ -67,7 +70,7 @@ const lengthOf = (o: PlayOptions, c: Context, standard: number) => Math.max(2, M
 const releaseOf = (o: PlayOptions, standard: number) => Math.min(0.85, Math.max(0.1, standard * (o.ring ?? 1)));
 /** The pad's chord: the `chord` option as written (moved by `octave`), else the chord on `note` in the key. */
 const chordOf = (o: PlayOptions, c: Context, low: number, size: number, octave = 1) =>
-  o.chord?.length ? o.chord.map((n) => k.playable(k.noteHz(n, c.sampleRate) * octave, c.sampleRate)) : k.chordIn(c.key, o.note ?? 1, low, size, c.sampleRate);
+  o.chord?.length ? k.chordHz(o.chord, c.sampleRate, octave) : k.chordIn(c.key, o.note ?? 1, low, size, c.sampleRate);
 
 export const pads: Record<string, Entry> = family({
   // Each chord note is a soft saw-like stack of harmonics (falling off fast, so warm, not buzzy), doubled a few
@@ -133,15 +136,20 @@ export const pads: Record<string, Entry> = family({
       const out = new Float32Array(lengthOf(o, c, 1.5));
       // A darker tone narrows the bands (more tuned), a brighter one opens them and lifts the octave bands.
       const q = Math.min(80, Math.max(6, 30 / tone));
-      const bands = chordOf(o, c, CHORD_LOW * 2, 4).flatMap((f) => [
-        { f, g: 1, filter: bandpass(q, c.sampleRate) },
-        { f: f * 2, g: 0.35 * tone, filter: bandpass(q, c.sampleRate) },
-      ]);
+      // A band centred at or above 0.45 of the rate is left out, like any partial there (a filter cannot be tuned
+      // past Nyquist), and the open air is held under it.
+      const bands = chordOf(o, c, CHORD_LOW * 2, 4)
+        .flatMap((f) => [
+          { f, g: 1, filter: bandpass(q, c.sampleRate) },
+          { f: f * 2, g: 0.35 * tone, filter: bandpass(q, c.sampleRate) },
+        ])
+        .filter((b) => b.f < 0.45 * c.sampleRate);
       const air = bandpass(0.7, c.sampleRate);
+      const airHz = Math.min(3000 * tone, 0.4 * c.sampleRate);
       const open = 0.04 * (0.3 + i) * tone;
       for (let n = 0; n < out.length; n++) {
         const x = random() * 2 - 1;
-        let y = open * air(x, 3000 * tone);
+        let y = open * air(x, airHz);
         for (const b of bands) y += b.g * b.filter(x, b.f);
         out[n] = y;
       }
@@ -168,9 +176,9 @@ export const pads: Record<string, Entry> = family({
       for (const [ratio, g] of [[1, 1], [1.5, 0.5], [2, 0.4]]) {
         for (let h = 1; h <= 16; h++) {
           const f = root * ratio * h;
-          if (f >= 0.45 * sr) break;
+          const phase = 2 * Math.PI * random(); // drawn first, so every rate gives each harmonic the same phase
+          if (f >= 0.45 * sr) continue;
           const w = (2 * Math.PI * f) / sr;
-          const phase = 2 * Math.PI * random();
           for (let n = 0; n < out.length; n++) {
             // The bright spot moves from harmonic 2 up to `top` and back, once over the sound.
             const spot = 2 + (top - 2) * Math.sin((Math.PI * n) / out.length);

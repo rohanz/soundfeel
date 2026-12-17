@@ -44,6 +44,13 @@ type, role and ARIA state). Sound starts at the visitor's first press or key (br
 switch turns it on and off and remembers the choice, and elements added later sound too. `init({ debug: true })`
 logs every sound as it plays or is skipped, and why.
 
+**Call `init()` before anything calls `play()`.** `play()` with no `init()` first starts the library with its
+defaults, sound on, so a quick test needs no setup. A site with its own sound switch, or any option of its own
+(`enabled: false`, a key, a material), must call `init()` with them first, on every page, before any code of its
+own plays a sound.
+
+Changes between versions are in `CHANGELOG.md`.
+
 ## Automatic mode
 
 On by default; `init({ auto: false })` turns it off. It is sparse on purpose:
@@ -55,9 +62,12 @@ On by default; `init({ auto: false })` turns it off. It is sparse on purpose:
   switch or a checkbox sounds like a switch (`toggle`, softer and lower turning off); disclosures and dialogs open
   and close with a swell; a submit refused by validation plays `error`. One sound per action (decided by timing;
 the exact rules are in `llms.txt`).
-- Radios, selects and tabs `tap`; sliders with a few steps `tick` at each; urgent alerts (`role=alert`) play
-  `error`; drag and drop plays `pickup` and `knock`.
-- Nothing for typing, focus, scrolling, fine sliders, polite status messages or disabled controls.
+- Radios, selects and tabs `tap`; sliders with a few steps `tick` at each; urgent alerts (`role=alert`) shown on
+  the page play `error` (one visually hidden for screen readers alone, such as a client-side router's route
+  announcer, does not); drag and drop plays `pickup` and `knock`.
+- Nothing for typing, focus, scrolling, fine sliders, polite status messages or disabled controls, nor for content
+  that appears under a pointer that has not moved (a client-side page change): hover waits for the mouse to move.
+  When one press changes several states (a group of switches), the element pressed is the one that sounds.
 
 The full mapping is in `llms.txt`. What is left is taking away and overriding:
 
@@ -73,13 +83,16 @@ The full mapping is in `llms.txt`. What is left is taking away and overriding:
 
 | attribute | plays when | empty value means |
 | --- | --- | --- |
-| `data-sound-hover="detent"` | the pointer arrives on the element (mouse only, including when scrolling brings it under a still pointer; not again while the pointer stays within it) | `detent` |
+| `data-sound-hover="detent"` | the pointer arrives on the element (mouse only, including when the visitor scrolls it under a still pointer; not when the page puts it there, until the mouse moves; not again while the pointer stays within it) | `detent` |
 | `data-sound-press="click"` | the element is clicked or activated by keyboard | `click` |
 | `data-sound-change="toggle"` | a checkbox, radio, select, `<details>` or `<dialog>` changes, or `aria-pressed`, `aria-checked`, `aria-expanded`, `aria-selected` flips. Turning off plays a softer, lower version (`lift` falls instead) | `toggle` |
 | `data-sound-note="3"` | with any of the above: the scale degree for tuned sounds | |
 | `data-sound-pitch="1.3"` | with any of the above: object size for mechanical sounds (1.3 = a smaller part) | |
 | `data-sound-intensity`, `-level`, `-ring`, `-tone`, `-seconds`, `-wet` | with any of the above: how hard, how loud, and tuning by ear (see below) | |
 | `data-sound-toggle` | on a button: it becomes the sound on/off switch and gets `aria-pressed` | |
+
+There is no attribute for a sound's off version (`data-sound-off` silences; it does not choose the off version).
+The off version plays by itself when a state turns off (`data-sound-change`), or from code: `play('toggle', { off: true })`.
 
 **Code.** Play a named sound with a few plain options:
 

@@ -538,3 +538,98 @@ test('a heading that is itself a link does not hover-sound; a link inside a head
   await page.hover('#in-h');
   expect(await heard(page)).toEqual(['detent']);
 });
+
+// ---- 0.2.0: found by integrating the library into a site with a client-side router ----
+
+test('a route announcer (a visually hidden assertive region) is silent; a visible alert still plays error', async ({ page }) => {
+  await open(page);
+  // The shapes routers use: Astro's div (by class), Next's role=alert paragraph, and an unnamed screen-reader-only
+  // region. Each is announced to screen readers only, and is not an alert on the page.
+  await page.evaluate(() => {
+    const hidden = 'position:absolute;left:0;top:0;clip:rect(0 0 0 0);clip-path:inset(50%);overflow:hidden;white-space:nowrap;width:1px;height:1px';
+    document.querySelector('#main')!.insertAdjacentHTML(
+      'beforeend',
+      `<div class="astro-route-announcer" aria-live="assertive" aria-atomic="true" style="${hidden}"></div>` +
+        `<next-route-announcer><p id="__next-route-announcer__" role="alert" aria-live="assertive" style="${hidden}"></p></next-route-announcer>` +
+        `<div id="sr-only" aria-live="assertive" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)"></div>`,
+    );
+  });
+  await page.waitForTimeout(50);
+  for (const sel of ['.astro-route-announcer', '#__next-route-announcer__', '#sr-only']) {
+    await page.evaluate((s) => (document.querySelector(s)!.textContent = 'Page two'), sel);
+    expect(await heard(page), sel).toEqual([]);
+  }
+  await page.evaluate(() => (document.querySelector('#alert')!.textContent = 'That did not work.'));
+  expect(await heard(page)).toEqual(['error']);
+});
+
+test('a page change drawing a link under a still mouse does not hover-sound until the mouse moves', async ({ page }) => {
+  await open(page);
+  await page.mouse.move(500, 900);
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__heard.splice(0));
+  // A client-side page change: the content is replaced, and a navigation link now lies under the pointer.
+  await page.evaluate(() => {
+    document.querySelector('#main')!.innerHTML =
+      '<nav><a href="#n" id="under" style="position:absolute;left:0;top:0;width:1000px;height:2000px">new page</a></nav>';
+  });
+  await page.waitForTimeout(300);
+  expect(await heard(page)).toEqual([]);
+  await page.mouse.move(503, 902); // the visitor moves: now it is a hover
+  expect(await heard(page)).toEqual(['detent']);
+});
+
+test('a dialog present but hidden when it arrives does not bloom; a visible one does', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() =>
+    document.querySelector('#main')!.insertAdjacentHTML(
+      'beforeend',
+      '<div role="dialog" id="lb1" style="opacity:0;pointer-events:none">Lightbox</div>' +
+        '<div role="dialog" id="lb2" style="visibility:hidden">Lightbox</div>' +
+        '<div role="dialog" id="lb3" aria-hidden="true">Lightbox</div>' +
+        '<div aria-hidden="true"><div role="dialog" id="lb4">Lightbox</div></div>',
+    ),
+  );
+  expect(await heard(page)).toEqual([]);
+  await page.evaluate(() => document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<div role="dialog" id="shown">Hello</div>'));
+  expect(await heard(page)).toEqual(['bloom']);
+});
+
+test('one press that turns one switch on and another off sounds the one pressed', async ({ page }) => {
+  const messages: string[] = [];
+  await open(page, messages);
+  await page.evaluate(() => window.soundfeel.init({ remember: false, debug: true }));
+  await page.click('#text');
+  await page.waitForTimeout(100);
+  // Two switches in a group: pressing the second turns it on and the first (earlier in the page) off.
+  await page.evaluate(() => {
+    document.querySelector('#main')!.insertAdjacentHTML(
+      'afterbegin',
+      '<button role="switch" aria-checked="true" id="sw-a">A</button><button role="switch" aria-checked="false" id="sw-b">B</button>',
+    );
+    // Like a framework re-rendering the group: every switch is updated, in page order.
+    const all = ['#sw-a', '#sw-b'].map((s) => document.querySelector(s)!);
+    for (const me of all) me.addEventListener('click', () => all.forEach((x) => x.setAttribute('aria-checked', String(x === me))));
+  });
+  await page.waitForTimeout(50);
+  messages.splice(0);
+  await page.click('#sw-b');
+  await page.waitForTimeout(150);
+  const played = messages.filter((m) => m.startsWith('info: [soundfeel] played'));
+  expect(played).toEqual(['info: [soundfeel] played toggle, from <button#sw-b> "B"']);
+});
+
+test('the same sound at two notes at once plays both; at one note twice, once', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    window.soundfeel.play('tine', { note: 1 });
+    window.soundfeel.play('tine', { note: 3 });
+    window.soundfeel.play('tine', { note: 5 });
+  });
+  expect(await heard(page)).toHaveLength(3);
+  await page.evaluate(() => {
+    window.soundfeel.play('tine', { note: 1 });
+    window.soundfeel.play('tine', { note: 1 });
+  });
+  expect(await heard(page)).toHaveLength(1);
+});

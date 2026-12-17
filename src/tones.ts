@@ -115,6 +115,7 @@ export function renderGlide(from: number, to: number, seconds: number, level: nu
   const out = new Float32Array(Math.round(seconds * sr));
   // The tone, a near-twin for a little movement, and a quiet fifth above for colour.
   for (const [ratio, g] of [[1, 1], [1.002, 0.7], [1.5, 0.2]]) {
+    if (Math.max(from, to) * ratio >= sr * 0.45) continue; // above Nyquist somewhere on the way: left out, as in ring()
     let phase = 0;
     for (let n = 0; n < out.length; n++) {
       const t = n / out.length;

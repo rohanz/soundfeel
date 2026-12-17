@@ -8,7 +8,7 @@ import { checkFeel, checkOptions, checkRecipe, finite } from './limits';
 import { checkMaterial, madeOf, type MaterialName } from './materials';
 import { recipes } from './recipes';
 import { DEFAULT_FEEL, peak, render, type Feel, type Recipe } from './strike';
-import { chordIn, noteHz, noteIn, parseKey, playable, type Key, type Scale } from './music';
+import { chordIn, counted, counting, HIGHEST_SHARE, noteHz, noteIn, parseKey, playable, playableChord, type Key, type Scale } from './music';
 import { renderBell, renderBloom, renderFold, renderGlide, renderTinkle } from './tones';
 
 /** How to play a sound. Every field is optional; each sound has its own good defaults. */
@@ -40,7 +40,18 @@ export type PlayOptions = {
 export type Family = 'mechanical' | 'chime' | 'swell' | 'cue';
 
 /** What a sound needs from outside to render: the key, the material, the sample rate and a seed for its variation. */
-export type RenderContext = { key: Scale; material: MaterialName; sampleRate: number; seed: number };
+export type RenderContext = {
+  key: Scale;
+  material: MaterialName;
+  sampleRate: number;
+  seed: number;
+  /**
+   * Internal: degrees a phrase moves its step by, added to the step's own checked `note`. A public `note` is held to
+   * -21..29; a phrase at note 29 asks its steps for 31, 33 and more, which the rate's fold then places by frequency
+   * (clamping each step back to 29 would collapse the phrase to one pitch). Not for sites.
+   */
+  shift?: number;
+};
 
 export type SoundDef = {
   family: Family;
@@ -102,6 +113,9 @@ export function mechanical(recipe: Recipe, use: string, feel: Partial<Feel> = {}
   const base: Feel = { ...DEFAULT_FEEL, ...feel };
   const written = recipe.parts[0]?.modes[0]?.f ?? 1;
   const register = recipe.low ?? low;
+  // A note that glides down into place starts `from` times higher: it is folded low enough for that start to be
+  // playable too (under 0.44 of the rate), or it would be silent until it came under.
+  const share = Math.min(HIGHEST_SHARE, 0.44 / Math.max(1, recipe.parts[0]?.modes[0]?.from ?? 1));
   // Ring and tone change how a hit sounds, not how loud it peaks: a longer ring builds up a higher peak, so a tuned
   // hit is scaled to keep the default's peak at full intensity. At 1, untouched. The scaling is measured at the
   // sound's own size, whatever size is being played, so it depends only on the key below: a render never depends
@@ -130,7 +144,7 @@ export function mechanical(recipe: Recipe, use: string, feel: Partial<Feel> = {}
     defaults: feel,
     render(o, c) {
       const size = recipe.tuned
-        ? playable(noteIn(c.key, o.note ?? 1, register), c.sampleRate) / written // folded only when unplayable
+        ? playable(noteIn(c.key, o.note ?? 1, register), c.sampleRate, share) / written // folded only when unplayable
         : base.size * (o.pitch ?? 1) * (o.off ? OFF_LOWER : 1);
       const intensity = clamp01(o.intensity ?? base.intensity) * (o.off ? OFF_SOFTER : 1);
       // The off version is softer through intensity (which also dulls it), so level is not lowered again here.
@@ -143,7 +157,17 @@ export function mechanical(recipe: Recipe, use: string, feel: Partial<Feel> = {}
   };
 }
 
-const chordOf = (o: PlayOptions, c: RenderContext) => (o.chord?.length ? o.chord.map(noteHz) : chordIn(c.key, o.note ?? 1, CHORD_LOW));
+// Every note a core chime, swell or cue plays goes through playable() for the rate in use, explicit chords included:
+// a note the rate cannot play is moved by octaves into what it can, never left to render as silence. Notes already
+// inside are returned unchanged, so the designed sounds are untouched (test/pitch.test.ts).
+const at = (f: number, c: RenderContext) => playable(f, c.sampleRate);
+const chordOf = (o: PlayOptions, c: RenderContext) =>
+  playableChord(o.chord?.length ? o.chord.map(noteHz) : chordIn(c.key, o.note ?? 1, CHORD_LOW), c.sampleRate);
+// A glide's low end, moved with the octave above it, so both are playable.
+const glideLow = (o: PlayOptions, c: RenderContext) => {
+  const low = noteIn(c.key, o.note ?? 1, GLIDE_LOW);
+  return playableChord([low, 2 * low], c.sampleRate)[0];
+};
 
 // Lays `parts` into one buffer, each starting `at` seconds in.
 export function mix(parts: { at: number; samples: Float32Array }[], sr: number): Float32Array {
@@ -181,7 +205,7 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
     level: 0.06,
     wet: 0.7,
     render: (o, c) =>
-      scaleBy(renderTinkle(noteIn(c.key, o.note ?? 1, CHIME_LOW), o.intensity ?? 0.07, c.seed, c.sampleRate, 0.15 * toneOf(o), ringOf(o)), levelOf(o)),
+      scaleBy(renderTinkle(at(noteIn(c.key, o.note ?? 1, CHIME_LOW), c), o.intensity ?? 0.07, c.seed, c.sampleRate, 0.15 * toneOf(o), ringOf(o)), levelOf(o)),
   },
   bell: {
     family: 'chime',
@@ -190,7 +214,7 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
     level: 0.076,
     wet: 0.5,
     render: (o, c) =>
-      scaleBy(renderBell(noteIn(c.key, o.note ?? 1, CHIME_LOW), o.intensity ?? 0.3, c.seed, c.sampleRate, 0.4 * toneOf(o), ringOf(o)), levelOf(o)),
+      scaleBy(renderBell(at(noteIn(c.key, o.note ?? 1, CHIME_LOW), c), o.intensity ?? 0.3, c.seed, c.sampleRate, 0.4 * toneOf(o), ringOf(o)), levelOf(o)),
   },
 
   // ---- Swells and glides: a chord or a tone that moves. ----
@@ -225,7 +249,7 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
     wet: 0,
     // off (a disclosure closing) goes the other way, so data-sound-change="lift" opens up and closes down.
     render: (o, c) => {
-      const low = noteIn(c.key, o.note ?? 1, GLIDE_LOW);
+      const low = glideLow(o, c);
       const s = secondsOf(o, 0.32);
       return o.off ? renderGlide(low * 2, low, s, 0.082 * levelOf(o), c.sampleRate) : renderGlide(low, low * 2, s, 0.082 * levelOf(o), c.sampleRate);
     },
@@ -237,7 +261,7 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
     level: 0.082,
     wet: 0,
     render: (o, c) => {
-      const low = noteIn(c.key, o.note ?? 1, GLIDE_LOW);
+      const low = glideLow(o, c);
       const s = secondsOf(o, 0.32);
       return o.off ? renderGlide(low, low * 2, s, 0.082 * levelOf(o), c.sampleRate) : renderGlide(low * 2, low, s, 0.082 * levelOf(o), c.sampleRate);
     },
@@ -256,7 +280,7 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
       // Rising, each a little louder: a run that only rises reads as arriving, not as a warning.
       const notes = [d, d + 2, d + 4].map((deg, k) => ({
         at: 0.07 * k,
-        samples: renderTinkle(noteIn(c.key, deg, CHIME_LOW), i * (0.8 + 0.1 * k), c.seed + k, c.sampleRate, 0.3 * toneOf(o), ringOf(o)),
+        samples: renderTinkle(at(noteIn(c.key, deg, CHIME_LOW), c), i * (0.8 + 0.1 * k), c.seed + k, c.sampleRate, 0.3 * toneOf(o), ringOf(o)),
       }));
       return scaleBy(mix(notes, c.sampleRate), levelOf(o));
     },
@@ -294,8 +318,8 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
       const d = o.note ?? 1;
       const i = o.intensity ?? 0.2;
       const notes = [
-        { at: 0, samples: renderBell(noteIn(c.key, d + 4, CHIME_LOW), i * 0.85, c.seed, c.sampleRate, 0.4 * toneOf(o), ringOf(o)) },
-        { at: 0.13, samples: renderBell(noteIn(c.key, d + 7, CHIME_LOW), i, c.seed + 1, c.sampleRate, 0.4 * toneOf(o), ringOf(o)) },
+        { at: 0, samples: renderBell(at(noteIn(c.key, d + 4, CHIME_LOW), c), i * 0.85, c.seed, c.sampleRate, 0.4 * toneOf(o), ringOf(o)) },
+        { at: 0.13, samples: renderBell(at(noteIn(c.key, d + 7, CHIME_LOW), c), i, c.seed + 1, c.sampleRate, 0.4 * toneOf(o), ringOf(o)) },
       ];
       return scaleBy(mix(notes, c.sampleRate), levelOf(o));
     },
@@ -316,15 +340,39 @@ export function guard<T extends AnySound>(def: T): T {
   if (GUARDED.has(def)) return def;
   GUARDED.add(def);
   const render = def.render;
-  def.render = (options, context) =>
-    ceiling(
-      render(checkOptions(options ?? {}), {
-        ...context,
-        material: checkMaterial(context.material),
-        sampleRate: Math.round(finite('sampleRate', context.sampleRate, [8000, 192000])),
-        seed: finite('seed', context.seed, [-(2 ** 53), 2 ** 53]),
-      }),
-    );
+  def.render = (options, context) => {
+    const checked = checkOptions(options ?? {});
+    // A phrase's transposition (RenderContext.shift), applied after the public range and then used up, so a phrase
+    // nested in a phrase is moved once. Bounded: a phrase's offsets and octave moves (below) are a few dozen degrees.
+    const { shift, ...rest } = context;
+    if (shift) checked.note = (checked.note ?? 1) + Math.round(finite('shift', shift, [-256, 256]));
+    const c: RenderContext = {
+      ...rest,
+      material: checkMaterial(context.material),
+      sampleRate: Math.round(finite('sampleRate', context.sampleRate, [8000, 192000])),
+      seed: finite('seed', context.seed, [-(2 ** 53), 2 ** 53]),
+    };
+    // Inside another sound (a phrase's step), the outer sound keeps the tune.
+    if (counted()) return ceiling(render(checked, c));
+    // Rendered as asked. If the rate could not play some of the notes, playable() moved each on its own, which
+    // breaks a run of notes (a phrase, a cue, a sequence): the sound is rendered again whole octaves of the key
+    // nearer (as far as its furthest-moved note went, then less), keeping the attempt that moved notes least, so its
+    // notes keep their intervals. At the designed notes nothing moves and the sound is rendered once, as written.
+    let best = counting(() => render(checked, c));
+    const way = best.down >= best.up ? -1 : 1;
+    const tried = new Set<number>();
+    for (let octaves = Math.min(best.most, 64); best.up + best.down > 0 && octaves > 0 && octaves <= 64 && !tried.has(octaves) && tried.size < 12; ) {
+      tried.add(octaves);
+      const next = counting(() => render({ ...checked, note: (checked.note ?? 1) + way * octaves * c.key.steps.length }, c));
+      if (next.up + next.down < best.up + best.down) best = next;
+      // Further while notes still had to move the same way (a note derived from another, an octave up, say, moves
+      // after it); nearer once some moved the other way (notes spanning more than the rate can play).
+      const further = way < 0 ? next.down > 0 && next.up === 0 : next.up > 0 && next.down === 0;
+      const nearer = way < 0 ? next.up > 0 : next.down > 0;
+      octaves += further ? 1 : nearer ? -1 : 0;
+    }
+    return ceiling(best.value);
+  };
   return def;
 }
 

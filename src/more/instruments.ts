@@ -392,11 +392,12 @@ export function renderPluck(f: number, intensity: number, seed: number, sr: numb
   const random = k.seeded(seed);
   // `rings` (the ring option) lengthens the decay; `tone` brightens the pluck. At 1, as approved.
   const out = new Float32Array(Math.round(1.1 * Math.min(rings, 1.7) * sr));
-  // The string must be at least 2.6 samples long for the loop below (d of 2, and the allpass's fraction of at
-  // least 0.1, which keeps it stable), so at a low sample rate a very high note drops by octaves until it fits.
-  // Bounded again here (kit.ts) for any caller, so the delay line stays at most sr / 20 samples.
-  f = k.playable(f, sr);
-  while (sr / f < 2.6) f /= 2;
+  // The string must be at least 5 samples long: the loop's averaging filter takes cos(pi f / sr) off the note on
+  // every pass, so a shorter string (C7 at 8 kHz is 3.8 samples) dies within 2 ms. So at a low sample rate a very
+  // high note drops by octaves until it fits, through playable() so the move is counted and a phrase of plucks moves
+  // as one (the guard in src/sounds.ts). Also the bound for any caller: the delay line stays at most sr / 20
+  // samples. At the designed notes and rates nothing moves.
+  f = k.playable(f, sr, 0.2);
   // One pass round the loop is d samples of delay line, half a sample in the averaging filter, and `frac` in the
   // allpass: together exactly one period.
   const period = sr / f - 0.5;
@@ -421,6 +422,11 @@ export function renderPluck(f: number, intensity: number, seed: number, sr: numb
   const line = new Float32Array(d);
   const at = Math.max(1, Math.round(d / 5));
   for (let i = 0; i < d; i++) line[i] = burst[i] - (i >= at ? burst[i - at] : 0);
+  const short = d < 12; // see the high-pass below
+  if (short) {
+    const mean = line.reduce((s, x) => s + x, 0) / d;
+    for (let i = 0; i < d; i++) line[i] -= mean;
+  }
   let prev = 0;
   let apIn = 0;
   let apOut = 0;
@@ -433,6 +439,22 @@ export function renderPluck(f: number, intensity: number, seed: number, sr: numb
     apIn = avg;
     out[n] = y;
     line[i] = apOut * loss;
+  }
+  // A short string's burst is a few samples, whose average is far from 0: the loop holds that offset (its slowest
+  // mode, which only `loss` damps) as long as the note would ring, and on a string the averaging filter darkens fast
+  // (a high note at a low rate) it outlasts the note as a low thump. Under 12 samples a period the burst's mean is
+  // taken out (above) and a one-pole high-pass four octaves under the note takes what the loop's filters still turn
+  // into that mode (a lower cutoff leaves its onset as a low thump of its own); above 12, the string renders as
+  // approved.
+  if (short) {
+    const r = 1 - (2 * Math.PI * f) / 16 / sr;
+    let x1 = 0;
+    let y1 = 0;
+    for (let n = 0; n < out.length; n++) {
+      const x = out[n];
+      out[n] = y1 = x - x1 + r * y1;
+      x1 = x;
+    }
   }
   let top = 0;
   for (const x of out) top = Math.max(top, Math.abs(x));
