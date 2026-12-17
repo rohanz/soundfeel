@@ -13,7 +13,8 @@ Modal synthesis is textbook, and there are other small synth libraries for the w
 for interface sound specifically: physically modelled, varied, tunable sounds with a musical system and sensible
 defaults.
 
-12 KB minified and gzipped. No runtime dependencies. ESM with types.
+23 core sounds in 13 KB, minified and gzipped. With the optional extended catalogue, 163 built-in sounds and 10
+materials. No runtime dependencies. ESM with types.
 
 ## Install
 
@@ -75,7 +76,7 @@ The full mapping is in `llms.txt`. What is left is taking away and overriding:
 | `data-sound-change="toggle"` | a checkbox, radio, select, `<details>` or `<dialog>` changes, or `aria-pressed`, `aria-checked`, `aria-expanded`, `aria-selected` flips. Turning off plays a softer, lower version (`lift` falls instead) | `toggle` |
 | `data-sound-note="3"` | with any of the above: the scale degree for tuned sounds | |
 | `data-sound-pitch="1.3"` | with any of the above: object size for mechanical sounds (1.3 = a smaller part) | |
-| `data-sound-ring`, `data-sound-tone`, `data-sound-seconds` | with any of the above: tuning by ear (see below) | |
+| `data-sound-intensity`, `-level`, `-ring`, `-tone`, `-seconds`, `-wet` | with any of the above: how hard, how loud, and tuning by ear (see below) | |
 | `data-sound-toggle` | on a button: it becomes the sound on/off switch and gets `aria-pressed` | |
 
 **Code.** Play a named sound with a few plain options:
@@ -101,18 +102,18 @@ plastic's 2.5); metal rings about twice as long (125 ms to -60 dB against 64) an
 glass rings nearly as long as metal and is the brightest (3.0 kHz). `error` follows the material (it is two
 notches, the heavier detent); chimes, swells and the other cues stay as they are: they are tuned notes, and the material is the
 character of the things being pressed. All four were chosen by ear; plastic suits most sites, and the others
-suit a site whose look calls for them.
+suit a site whose look calls for them. The extended catalogue adds six more (see below).
 
 **Custom.** Your own mechanical sound from the same recipe type the built-ins use, an explicit chord, or your own scale:
 
 ```js
 import { define, play, init } from 'soundfeel';
-define('latch', {
-  about: 'a cabinet latch',
+define('cabinet', {
+  about: 'a cabinet door catch',
   level: 0.4,
   parts: [{ at: 0, contactMs: 0.3, g: 1, modes: [{ f: 1800, ms: 10, g: 1 }, { f: 300, ms: 20, g: 0.5 }] }],
 });
-play('latch');
+play('cabinet');
 play('bloom', { chord: ['A3', 'E4', 'G4', 'C5', 'D5'] });
 init({ key: { tonic: 'D', scale: [0, 2, 4, 7, 9] } }); // D major pentatonic
 ```
@@ -151,9 +152,10 @@ not the npm package: clone github.com/rohanz/soundfeel, then `npm install` and `
 
 ## Tuning by ear
 
-For a site owner who listens and wants to adjust: `ring`, `tone` and `pitch` for mechanical sounds, `seconds` for
-the swells (fold, bloom, lift, settle), and `wet` (reverb) for any sound, though only the chimes and cues have
-reverb by default. On `play()`; as attributes (`data-sound-ring`, `-tone`, `-seconds`; `wet` has none); or once per
+For a site owner who listens and wants to adjust: `pitch` (size) and `ring`, `tone` for the mechanical sounds,
+`seconds` for the swells (fold, bloom, lift, settle), `ring` for the chimes, and `wet` (reverb) for any sound,
+though only the chimes and cues have reverb by default. Every sound responds to some of these; the table in
+`llms.txt` says which. On `play()`; as attributes (`data-sound-ring`, `-tone`, `-seconds`, `-wet`); or once per
 site:
 
 ```js
@@ -180,6 +182,36 @@ for what you hear. Details in `llms.txt`.
   on such links; keep press and swell sounds for buttons and client-side navigation.
 - `prefers-reduced-motion` is about motion, not sound. If the site's owner wants it to mean silence, pass
   `allow: () => !matchMedia('(prefers-reduced-motion: reduce)').matches`.
+
+## Extended catalogue
+
+The 23 sounds above are the default, and the only ones automatic mode uses. When a site wants a specific sound or
+character they do not have (a coin for payments, a marimba, playful game cues), the extended catalogue brings the
+built-in sounds to 163: 140 more in 17 families (objects, instruments, percussion, textures, nature, toys, game,
+messages, navigation, input, media, system, timers, motifs, sequences, swells, pads) and six more materials (rubber,
+ceramic, paper, stone, brass, clay), ten in all. They play through the same `play()`, attributes and options.
+
+```js
+import 'soundfeel/more';         // everything, about 27 KB gzipped
+import 'soundfeel/more/objects'; // or one family, 1 to 9 KB
+```
+
+Counting each sound once for every material that changes it, that is 883 distinct sounds: the 80 struck sounds
+in all 10 materials, and the 83 others (chimes, swells, textures, tuned voices, pads) once each. The full list,
+by family and with each sound's job, is at the end of `llms.txt`.
+
+## Customising any sound
+
+Every built-in sound is customisable the same way: `level`, a size (`pitch`, or `note` in the site's key), and its
+character (`ring`, `tone`, `seconds`, `intensity`, material), per call, per attribute or once for the site in
+`init({ tuning })`. What each sound responds to is measured, and listed in a table in `llms.txt`. To make a new
+sound from a struck one, start from its recipe:
+
+```js
+import { define, recipeOf } from 'soundfeel';
+const { recipe, defaults } = recipeOf('knock');
+define('thud', { ...recipe, level: 0.3 }, { ...defaults, ring: 0.7 });
+```
 
 ## More
 

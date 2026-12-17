@@ -58,6 +58,13 @@
       .auto nav { display: flex; gap: 14px; }
       .auto h3 { margin: 0; font-size: 16px; }
       .auto p { margin: 0; }
+      .card { display: grid; gap: 4px; }
+      .card .job { font-size: 12px; color: var(--soft); margin: 0; }
+      .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0 0; }
+      .filters input[type='search'] { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; min-width: 260px; background: var(--card); }
+      .count { color: var(--soft); font-size: 13px; }
+      h2.section { font-size: 15px; color: var(--ink); text-transform: none; letter-spacing: 0; margin-top: 36px; }
+      [hidden] { display: none !important; }
     </style>
   </head>
   <body>
@@ -80,10 +87,22 @@
       <label>pad <select id="pad-degree"><option value="">off</option></select></label>
     </div>
 
+    <div class="filters" data-sound-off>
+      <input type="search" id="search" placeholder="search by name or job (payment, close, timer...)" aria-label="search sounds" />
+      <label>family
+        <select id="show">
+          <option value="all">every family</option>
+          <option value="core">the core</option>
+        </select>
+      </label>
+      <span class="count" id="count"></span>
+    </div>
+
     <div class="layout" data-sound-off>
       <div id="families"></div>
       <aside class="panel" aria-live="polite">
         <h3 id="name"></h3>
+        <p id="where" hidden></p>
         <p id="about"></p>
         <p><b>Use for:</b> <span id="use"></span></p>
         <canvas id="wave" width="740" height="280"></canvas>
@@ -94,6 +113,7 @@
           <button id="reset">reset dials</button>
         </div>
         <pre><code id="code"></code></pre>
+        <div class="row"><button id="copy-code">copy code</button></div>
       </aside>
     </div>
 
@@ -141,20 +161,30 @@
 
     <script type="module">
       import { init, play, renderSound, sounds, setKey, setLevel, setMaterial, materials, pad } from '../dist/index.js';
+      // The extended catalogue registers itself into the same core instance (dist/more.js imports ./index.js).
+      import { catalogue, catalogueMaterials, materialNotes } from '../dist/more.js';
 
-      const FAMILIES = { mechanical: 'Mechanical', chime: 'Chimes', swell: 'Swells and glides', cue: 'Cues' };
-      // Which dials each sound listens to.
+      const CORE_TITLES = { mechanical: 'Mechanical', chime: 'Chimes', swell: 'Swells and glides', cue: 'Cues' };
+      const title = (family) => family[0].toUpperCase() + family.slice(1);
+      const MORE = Object.assign({}, ...Object.values(catalogue));
+      const defOf = (n) => sounds[n] ?? MORE[n];
+      const familyOf = (n) => (n in sounds ? 'core' : MORE[n].family);
+      // What each sound responds to, measured (scripts/responds.ts, written by `npm run options-table`): the dials a
+      // sound ignores are greyed out. level and wet apply to every sound.
+      let RESPONDS = {};
+      try { RESPONDS = await (await fetch('./responds.json')).json(); } catch { /* every dial stays enabled */ }
       const DIALS = {
-        intensity: { min: 0, max: 1, step: 0.01, start: 0.5, for: (n, d) => !['fold', 'bloom', 'lift', 'settle'].includes(n) },
-        pitch: { min: 0.5, max: 2, step: 0.01, start: 1, for: (n, d) => d.family === 'mechanical' && n !== 'tine' },
-        note: { min: -3, max: 15, step: 1, start: 1, for: (n) => n !== 'error' && (sounds[n].family !== 'mechanical' || n === 'tine') },
-        level: { min: 0, max: 1.5, step: 0.01, start: 1, for: () => true },
+        intensity: { min: 0, max: 1, step: 0.01, start: 0.5 },
+        pitch: { min: 0.5, max: 2, step: 0.01, start: 1 },
+        note: { min: -3, max: 15, step: 1, start: 1 },
+        level: { min: 0, max: 1.5, step: 0.01, start: 1 },
         // Tuning by ear: the dials an owner uses to fit sounds to a site. The snippet below gives the init() form.
-        ring: { min: 0.3, max: 3, step: 0.01, start: 1, for: (n, d) => d.family === 'mechanical' },
-        tone: { min: 0.3, max: 3, step: 0.01, start: 1, for: (n, d) => d.family === 'mechanical' },
-        seconds: { min: 0.1, max: 2, step: 0.01, start: (n) => ({ fold: 0.24, bloom: 0.3 })[n] ?? 0.32, for: (n, d) => d.family === 'swell' },
-        wet: { min: 0, max: 1, step: 0.01, start: (n, d) => d.wet, for: (n, d) => d.family === 'chime' || d.family === 'cue' },
+        ring: { min: 0.3, max: 3, step: 0.01, start: 1 },
+        tone: { min: 0.3, max: 3, step: 0.01, start: 1 },
+        seconds: { min: 0.1, max: 2, step: 0.01, start: (n) => ({ fold: 0.24, bloom: 0.3, lift: 0.32, settle: 0.32 })[n] ?? 1 },
+        wet: { min: 0, max: 1, step: 0.01, start: (n, d) => d.wet },
       };
+      const used = (dial, n) => dial === 'level' || dial === 'wet' || !RESPONDS[n] || RESPONDS[n].includes(dial);
       const TONICS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 
       init({ remember: false });
@@ -167,6 +197,8 @@
       const $ = (id) => document.getElementById(id);
       for (const t of TONICS) $('tonic').append(new Option(t));
       for (const m of materials) $('material').append(new Option(m));
+      for (const m of catalogueMaterials) Object.assign($('material').appendChild(new Option(m)), { title: materialNotes[m]?.about ?? '' });
+      for (const f of Object.keys(catalogue)) $('show').append(new Option(f, f));
       for (let d = 1; d <= 7; d++) $('pad-degree').append(new Option(`degree ${d}`, String(d)));
 
       function draw(canvas, samples, color = '#1d1d1b') {
@@ -189,11 +221,13 @@
         return top;
       }
 
-      function options(name) { return { ...settings[name] }; }
+      const options = (name) => ({ ...settings[name] });
 
       function show() {
-        const def = sounds[selected];
+        const def = defOf(selected);
         $('name').textContent = selected;
+        $('where').hidden = selected in sounds;
+        $('where').innerHTML = selected in sounds ? '' : `Extended catalogue, ${def.family}: <code>import 'soundfeel/more/${def.family}'</code>`;
         $('about').textContent = def.about;
         $('use').textContent = def.use;
         const samples = renderSound(selected, options(selected), { key, material, seed });
@@ -201,12 +235,13 @@
         $('facts').textContent = `${(samples.length / 48).toFixed(0)} ms · peak ${top.toFixed(3)} (${(20 * Math.log10(top)).toFixed(1)} dBFS) · stated ${def.level.toFixed(3)} · seed ${seed}`;
         $('dials').innerHTML = '';
         for (const [dial, spec] of Object.entries(DIALS)) {
-          const used = spec.for(selected, def);
+          const on = used(dial, selected);
           const start = typeof spec.start === 'function' ? spec.start(selected, def) : spec.start;
           const value = settings[selected]?.[dial];
           const row = document.createElement('label');
-          row.className = 'dial' + (used ? '' : ' unused');
-          row.innerHTML = `<span>${dial}</span><input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${value ?? start}" ${used ? '' : 'disabled'}><output>${value ?? 'default'}</output>`;
+          row.className = 'dial' + (on ? '' : ' unused');
+          row.title = on ? '' : 'this sound does not respond to this dial (measured)';
+          row.innerHTML = `<span>${dial}</span><input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${value ?? start}" ${on ? '' : 'disabled'}><output>${value ?? 'default'}</output>`;
           row.querySelector('input').addEventListener('input', (e) => {
             settings[selected] = { ...settings[selected], [dial]: Number(e.target.value) };
             row.querySelector('output').textContent = e.target.value;
@@ -224,7 +259,7 @@
         });
         $('dials').append(off);
         code();
-        for (const b of document.querySelectorAll('.sound')) b.setAttribute('aria-current', String(b.dataset.name === selected));
+        for (const b of document.querySelectorAll('.sound[data-name]')) b.setAttribute('aria-current', String(b.dataset.name === selected));
       }
 
       function code() {
@@ -233,9 +268,14 @@
         // The dials that describe the sound itself (not the note or off version of one call) can be set once per site.
         const { note, off, chord, ...lasting } = o;
         $('code').textContent =
+          (selected in sounds ? '' : `import 'soundfeel/more/${defOf(selected).family}'; // once, next to init() (or 'soundfeel/more' for all)\n`) +
           `play('${selected}'${Object.keys(o).length ? `, ${js(o)}` : ''})` +
           (Object.keys(lasting).length ? `\n\n// or once for the whole site:\ninit({ tuning: { ${selected}: ${js(lasting)} } })` : '');
       }
+      $('copy-code').addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText($('code').textContent); $('copy-code').textContent = 'copied'; } catch { /* select it by hand */ }
+        setTimeout(() => ($('copy-code').textContent = 'copy code'), 1200);
+      });
 
       function audition() {
         seed = (seed * 7919 + 13) % 100000;
@@ -243,38 +283,96 @@
         show();
       }
 
-      // The palette, grouped by family, each with a thumbnail of its default waveform.
-      for (const [family, title] of Object.entries(FAMILIES)) {
+      // ---- The palette: the core, then the catalogue, by family. ----
+      function card(name, def) {
+        const c = document.createElement('div');
+        c.className = 'card';
+        c.dataset.family = familyOf(name);
+        c.dataset.text = `${name} ${def.about} ${def.use}`.toLowerCase();
+        const b = document.createElement('button');
+        b.className = 'sound';
+        b.dataset.name = name;
+        b.innerHTML = `<b>${name}</b><canvas width="300" height="60"></canvas>`;
+        b.addEventListener('click', () => { selected = name; audition(); });
+        const job = document.createElement('p');
+        job.className = 'job';
+        job.textContent = def.use;
+        c.append(b, job);
+        return c;
+      }
+      function group(heading, cards) {
         const h = document.createElement('h2');
-        h.textContent = title;
+        h.textContent = heading;
         const grid = document.createElement('div');
         grid.className = 'grid';
-        for (const [name, def] of Object.entries(sounds)) {
-          if (def.family !== family) continue;
-          const b = document.createElement('button');
-          b.className = 'sound';
-          b.dataset.name = name;
-          b.innerHTML = `<b>${name}</b><canvas width="300" height="60"></canvas>`;
-          b.addEventListener('click', () => { selected = name; audition(); });
-          grid.append(b);
-        }
-        $('families').append(h, grid);
+        grid.append(...cards);
+        return [h, grid];
       }
-      // Thumbnails follow the key and the material.
-      const thumbnails = () => {
-        for (const b of document.querySelectorAll('.sound')) {
-          draw(b.querySelector('canvas'), renderSound(b.dataset.name, {}, { key, material }));
-        }
+      const sectionHead = (text, intro) => {
+        const h = document.createElement('h2');
+        h.className = 'section';
+        h.textContent = text;
+        const p = document.createElement('p');
+        p.innerHTML = intro;
+        return [h, p];
       };
-      thumbnails();
+
+      const families = $('families');
+      families.append(...sectionHead('The core', 'The default import, and the only sounds automatic mode uses.'));
+      for (const [family, heading] of Object.entries(CORE_TITLES)) {
+        families.append(...group(heading, Object.entries(sounds).filter(([, d]) => d.family === family).map(([n, d]) => card(n, d))));
+      }
+      families.append(...sectionHead('The extended catalogue', "For a specific sound or character: <code>import 'soundfeel/more'</code>, or one family. Every option works as in the core."));
+      for (const [family, entries] of Object.entries(catalogue)) families.append(...group(title(family), Object.entries(entries).map(([n, d]) => card(n, d))));
+
+      // ---- Search and filter: hides cards, and headings left with nothing under them. ----
+      function filter() {
+        const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
+        const want = $('show').value;
+        let shown = 0;
+        const cards = [...families.querySelectorAll('.card')];
+        for (const c of cards) {
+          const ok = (want === 'all' || c.dataset.family === want) && words.every((w) => c.dataset.text.includes(w));
+          c.hidden = !ok;
+          if (ok) shown++;
+        }
+        for (const grid of families.querySelectorAll('.grid')) {
+          const empty = ![...grid.children].some((c) => !c.hidden);
+          grid.hidden = empty;
+          grid.previousElementSibling.hidden = empty;
+        }
+        const total = cards.length;
+        $('count').textContent = `${shown} of ${total} sounds (${Object.keys(sounds).length} core, ${Object.keys(MORE).length} in the catalogue)`;
+        draws();
+      }
+      $('search').addEventListener('input', filter);
+      $('show').addEventListener('change', filter);
+
+      // ---- Thumbnails: drawn when a card scrolls into view, redrawn for a new key or material. ----
+      const drawn = new WeakSet();
+      const seen = new IntersectionObserver((entries) => {
+        for (const e of entries) if (e.isIntersecting && !drawn.has(e.target)) thumbnail(e.target);
+      });
+      function thumbnail(b) {
+        drawn.add(b);
+        draw(b.querySelector('canvas'), renderSound(b.dataset.name, {}, { key, material }));
+      }
+      function draws() {
+        for (const b of families.querySelectorAll('.sound[data-name]')) { seen.unobserve(b); seen.observe(b); }
+      }
+      const redraw = () => {
+        for (const b of families.querySelectorAll('.sound[data-name]')) drawn.delete(b);
+        draws();
+      };
+      filter();
 
       $('again').addEventListener('click', audition);
       $('reset').addEventListener('click', () => { delete settings[selected]; audition(); });
       document.addEventListener('keydown', (e) => {
         if (e.code === 'Space' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); audition(); }
       });
-      const rekey = () => { key = `${$('tonic').value} ${$('mode').value}`; setKey(key); thumbnails(); show(); };
-      $('material').addEventListener('change', (e) => { material = e.target.value; setMaterial(material); thumbnails(); audition(); });
+      const rekey = () => { key = `${$('tonic').value} ${$('mode').value}`; setKey(key); redraw(); show(); };
+      $('material').addEventListener('change', (e) => { material = e.target.value; setMaterial(material); redraw(); audition(); });
       // The page's own behaviour for the automatic-mode example, as any site would have it.
       const flip = (el, attr) => el.setAttribute(attr, String(el.getAttribute(attr) !== 'true'));
       $('like').addEventListener('click', (e) => flip(e.currentTarget, 'aria-pressed'));

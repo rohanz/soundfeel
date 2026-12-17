@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- The page the catalogue's browser test drives: the core plus soundfeel/more, wired by markup. Not part of the package. -->
+<html>
+  <head><meta charset="utf-8"><title>more</title>
+  <style>body{font:16px sans-serif} button,p{display:block;margin:8px;padding:8px}</style></head>
+  <body>
+    <button data-sound-press="latch" id="latch">close the panel</button>
+    <button data-sound-press="marimba" data-sound-note="5" id="marimba">marimba on 5</button>
+    <button id="plain-button">a plain button</button>
+    <p id="plain">no sound here</p>
+    <script type="module">
+      import * as soundfeel from '/dist/index.js';
+      import * as more from '/dist/more.js';
+      window.soundfeel = soundfeel;
+      window.more = more;
+      soundfeel.init({ remember: false, debug: true, tuning: { latch: { ring: 0.8 } } });
+      document.body.dataset.ready = '';
+    </script>
+  </body>
+</html>

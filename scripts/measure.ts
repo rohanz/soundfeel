@@ -1,15 +1,21 @@
 // Prints a table measuring every sound at its default settings: length, peak,
 // loudness, brightness, and whether it starts and ends silent. This is how a
 // new sound is placed among the others before anyone listens to it.
+// The extended catalogue (src/more) gets the same table plus each sound's nearest neighbour by `distance`, and its
+// materials join the material tables.
 // Run with: npm run measure
-import { materials, renderSound, sounds, type Material } from '../src/index';
-import { spectrum } from './spectrum';
+import { materials as coreMaterials, renderSound, sounds, type Material } from '../src/index';
+import { catalogue, catalogueMaterials } from '../src/more/index';
+import { distance, profile, spectrum } from './spectrum';
+
+const materials = [...coreMaterials, ...catalogueMaterials];
+const more = Object.assign({}, ...Object.values(catalogue));
 
 const SR = 48000;
 const db = (x: number) => (x > 0 ? (20 * Math.log10(x)).toFixed(1) : '-inf');
 
 function measure(name: string, material: Material = 'plastic') {
-  const def = sounds[name as keyof typeof sounds];
+  const def = sounds[name as keyof typeof sounds] ?? more[name];
   const peaks: number[] = [];
   let s: Float32Array = new Float32Array();
   for (let seed = 1; seed <= 20; seed++) {
@@ -41,6 +47,26 @@ console.table(
       'centroid Hz': centroid.toFixed(0),
       first: Math.abs(s[0]).toExponential(1),
       last: Math.abs(s[s.length - 1]).toString(),
+    };
+  }),
+);
+
+const everything = [...Object.keys(sounds), ...Object.keys(more)];
+const profiles = Object.fromEntries(everything.map((n) => [n, profile(renderSound(n, {}, { seed: 1 }))]));
+console.log('The extended catalogue at its defaults, with its nearest sound (core or catalogue) by distance; keep it above 7.5:');
+console.table(
+  Object.keys(more).map((name) => {
+    const { def, peak, end, centroid, loudness } = measure(name);
+    const [near, d] = everything.filter((m) => m !== name).map((m) => [m, distance(profiles[name], profiles[m])] as const).sort((a, b) => a[1] - b[1])[0];
+    return {
+      name,
+      family: def.family,
+      'stated level': def.level.toFixed(3),
+      'mean peak (20 seeds)': peak.toFixed(3),
+      'audible ms': ((end / SR) * 1000).toFixed(0),
+      'A-wtd RMS dBFS': db(loudness),
+      'centroid Hz': centroid.toFixed(0),
+      nearest: `${near} ${d.toFixed(1)}`,
     };
   }),
 );

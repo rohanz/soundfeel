@@ -21,23 +21,39 @@
 // returned untouched, so it is identical sample for sample.
 import type { Recipe } from './strike';
 
-/** What the mechanical sounds are made of. 'plastic' is the default (the sounds as designed). */
-export type Material = 'plastic' | 'wood' | 'metal' | 'glass';
+/**
+ * What the mechanical sounds are made of. 'plastic' is the default (the sounds as designed). The extended catalogue
+ * (soundfeel/more) adds more once imported, hence any string; an unknown one throws.
+ */
+export type Material = 'plastic' | 'wood' | 'metal' | 'glass' | (string & {});
 
-type Physics = { ring: number; slope: number; spread: number; contact: number; noise: number; noiseHz: number; level: number };
+export type Physics = { ring: number; slope: number; spread: number; contact: number; noise: number; noiseHz: number; level: number };
 
-// Chosen from the physical tendencies above, the level trims set from measurement, then approved by ear.
-const PHYSICS: Record<Exclude<Material, 'plastic'>, Physics> = {
-  wood: { ring: 0.6, slope: 0.9, spread: 0.92, contact: 2, noise: 1.4, noiseHz: 0.55, level: 1.38 },
-  metal: { ring: 3, slope: 0.15, spread: 1.07, contact: 0.8, noise: 0.5, noiseHz: 1.3, level: 0.74 },
-  glass: { ring: 2.2, slope: 0.35, spread: 1.14, contact: 0.6, noise: 0.3, noiseHz: 1.6, level: 0.88 },
-};
+// Chosen from the physical tendencies above, the level trims set from measurement, then approved by ear. A Map, so
+// only these names (and any added by addMaterial) are materials, never an inherited property.
+const PHYSICS = new Map<string, Physics>([
+  ['wood', { ring: 0.6, slope: 0.9, spread: 0.92, contact: 2, noise: 1.4, noiseHz: 0.55, level: 1.38 }],
+  ['metal', { ring: 3, slope: 0.15, spread: 1.07, contact: 0.8, noise: 0.5, noiseHz: 1.3, level: 0.74 }],
+  ['glass', { ring: 2.2, slope: 0.35, spread: 1.14, contact: 0.6, noise: 0.3, noiseHz: 1.6, level: 0.88 }],
+]);
 
+/** The core materials. Those the catalogue adds are in `allMaterials()` once it is imported. */
 export const materials = ['plastic', 'wood', 'metal', 'glass'] as const satisfies readonly Material[];
 
-/** `material` if it is one of `materials`; throws otherwise (a name like "constructor" included). */
+/** Every material known now: the core four, then any the catalogue added. */
+export const allMaterials = (): string[] => ['plastic', ...PHYSICS.keys()];
+
+/** Adds a material (the catalogue's). A name already known is refused, so a core material can never change. */
+export function addMaterial(name: string, physics: Physics): void {
+  if (name === 'plastic' || PHYSICS.has(name)) throw new Error(`"${name}" is already a material.`);
+  PHYSICS.set(name, physics);
+}
+
+/** `material` if it is a known material; throws otherwise (a name like "constructor" included). */
 export function checkMaterial(material: Material): Material {
-  if (!(materials as readonly unknown[]).includes(material)) throw new Error(`Not a material: "${String(material)}". Use ${materials.join(', ')}.`);
+  if (material !== 'plastic' && !(typeof material === 'string' && PHYSICS.has(material))) {
+    throw new Error(`Not a material: "${String(material)}". Use ${allMaterials().join(', ')}.`);
+  }
   return material;
 }
 
@@ -51,7 +67,7 @@ const cache = new Map<Material, WeakMap<Recipe, Recipe>>();
  */
 export function madeOf(recipe: Recipe, material: Material): Recipe {
   if (checkMaterial(material) === 'plastic') return recipe;
-  const physics = PHYSICS[material as Exclude<Material, 'plastic'>];
+  const physics = PHYSICS.get(material)!;
   let byRecipe = cache.get(material);
   if (!byRecipe) cache.set(material, (byRecipe = new WeakMap()));
   let made = byRecipe.get(recipe);

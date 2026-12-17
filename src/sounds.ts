@@ -43,7 +43,8 @@ export type Family = 'mechanical' | 'chime' | 'swell' | 'cue';
 export type RenderContext = { key: Scale; material: Material; sampleRate: number; seed: number };
 
 export type SoundDef = {
-  family: Family;
+  /** The core's families; the catalogue's sounds carry their own family names. */
+  family: Family | (string & {});
   /** What it sounds like, in one line. */
   about: string;
   /** When to use it, in one line. */
@@ -52,25 +53,28 @@ export type SoundDef = {
   level: number;
   /** How much goes to the shared reverb, 0 to 1. */
   wet: number;
+  /** A struck sound's recipe and default feel, for recipeOf(). Absent for sounds not made from a recipe. */
+  recipe?: Recipe;
+  defaults?: Partial<Feel>;
   render(options: PlayOptions, context: RenderContext): Float32Array;
 };
 
 // Registers: the lowest Hz that degree 1 may sit at, per kind of sound (see keyNote).
-const TINE_LOW = 698.46; // F5, so the tine's designed pitch (C6) is its degree 1 in C
-const CHIME_LOW = 466.16; // Bb4: degree 1 in C is C5
-const GLIDE_LOW = 233.08; // Bb3: degree 1 in C is C4, the glide's designed bottom note
-const CHORD_LOW = 174.61; // F3: chord roots sit between F3 and E4, as the swells were designed
+export const TINE_LOW = 698.46; // F5, so the tine's designed pitch (C6) is its degree 1 in C
+export const CHIME_LOW = 466.16; // Bb4: degree 1 in C is C5
+export const GLIDE_LOW = 233.08; // Bb3: degree 1 in C is C4, the glide's designed bottom note
+export const CHORD_LOW = 174.61; // F3: chord roots sit between F3 and E4, as the swells were designed
 /** Pad chords sit an octave under the swells. */
 export const PAD_LOW = 116.54;
 
 const OFF_SOFTER = 0.65; // the "off" version's level (and intensity) against "on"
 const OFF_LOWER = 0.8; // and its size, for untuned mechanical sounds
 
-const scaleBy = (s: Float32Array, g: number) => {
+export const scaleBy = (s: Float32Array, g: number) => {
   if (g !== 1) for (let i = 0; i < s.length; i++) s[i] *= g;
   return s;
 };
-const levelOf = (o: PlayOptions) => Math.max(0, o.level ?? 1) * (o.off ? OFF_SOFTER : 1);
+export const levelOf = (o: PlayOptions) => Math.max(0, o.level ?? 1) * (o.off ? OFF_SOFTER : 1);
 // Options arrive checked and clamped (limits.ts, through `guarded` below), so the renderers use them as they are.
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x)); // for intensities scaled inside a sound
 // The tuning dials, each a multiplier on the sound's own setting (1, the default, changes nothing) or a length.
@@ -89,6 +93,7 @@ const KEPT_SETTINGS = 32;
 export function mechanical(recipe: Recipe, use: string, feel: Partial<Feel> = {}, low = CHIME_LOW): SoundDef {
   const base: Feel = { ...DEFAULT_FEEL, ...feel };
   const written = recipe.parts[0]?.modes[0]?.f ?? 1;
+  const register = recipe.low ?? low;
   // Ring and tone change how a hit sounds, not how loud it peaks: a longer ring builds up a higher peak, so a tuned
   // hit is scaled to keep the default's peak at full intensity. At 1, untouched. The scaling is measured at the
   // sound's own size, whatever size is being played, so it depends only on the key below: a render never depends
@@ -113,9 +118,11 @@ export function mechanical(recipe: Recipe, use: string, feel: Partial<Feel> = {}
     // render() balances a recipe to `level` at full intensity and turns softer hits down by this curve.
     level: recipe.level * (0.2 + 0.8 * base.intensity ** 1.5),
     wet: 0,
+    recipe: recipe.tuned ? { ...recipe, low: register } : recipe,
+    defaults: feel,
     render(o, c) {
       const size = recipe.tuned
-        ? noteIn(c.key, o.note ?? 1, low) / written
+        ? noteIn(c.key, o.note ?? 1, register) / written
         : base.size * (o.pitch ?? 1) * (o.off ? OFF_LOWER : 1);
       const intensity = clamp01(o.intensity ?? base.intensity) * (o.off ? OFF_SOFTER : 1);
       // The off version is softer through intensity (which also dulls it), so level is not lowered again here.
@@ -130,7 +137,7 @@ export function mechanical(recipe: Recipe, use: string, feel: Partial<Feel> = {}
 const chordOf = (o: PlayOptions, c: RenderContext) => (o.chord?.length ? o.chord.map(noteHz) : chordIn(c.key, o.note ?? 1, CHORD_LOW));
 
 // Lays `parts` into one buffer, each starting `at` seconds in.
-function mix(parts: { at: number; samples: Float32Array }[], sr: number): Float32Array {
+export function mix(parts: { at: number; samples: Float32Array }[], sr: number): Float32Array {
   const length = Math.max(...parts.map((p) => Math.round(p.at * sr) + p.samples.length));
   const out = new Float32Array(length);
   for (const { at, samples } of parts) out.set(samples.map((x, i) => x + out[Math.round(at * sr) + i]), Math.round(at * sr));
@@ -165,7 +172,7 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
     level: 0.06,
     wet: 0.7,
     render: (o, c) =>
-      scaleBy(renderTinkle(noteIn(c.key, o.note ?? 1, CHIME_LOW), o.intensity ?? 0.07, c.seed, c.sampleRate, 0.15), levelOf(o)),
+      scaleBy(renderTinkle(noteIn(c.key, o.note ?? 1, CHIME_LOW), o.intensity ?? 0.07, c.seed, c.sampleRate, 0.15 * toneOf(o), ringOf(o)), levelOf(o)),
   },
   bell: {
     family: 'chime',
@@ -174,7 +181,7 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
     level: 0.076,
     wet: 0.5,
     render: (o, c) =>
-      scaleBy(renderBell(noteIn(c.key, o.note ?? 1, CHIME_LOW), o.intensity ?? 0.3, c.seed, c.sampleRate, 0.4), levelOf(o)),
+      scaleBy(renderBell(noteIn(c.key, o.note ?? 1, CHIME_LOW), o.intensity ?? 0.3, c.seed, c.sampleRate, 0.4 * toneOf(o), ringOf(o)), levelOf(o)),
   },
 
   // ---- Swells and glides: a chord or a tone that moves. ----
@@ -240,7 +247,7 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
       // Rising, each a little louder: a run that only rises reads as arriving, not as a warning.
       const notes = [d, d + 2, d + 4].map((deg, k) => ({
         at: 0.07 * k,
-        samples: renderTinkle(noteIn(c.key, deg, CHIME_LOW), i * (0.8 + 0.1 * k), c.seed + k, c.sampleRate, 0.3),
+        samples: renderTinkle(noteIn(c.key, deg, CHIME_LOW), i * (0.8 + 0.1 * k), c.seed + k, c.sampleRate, 0.3 * toneOf(o), ringOf(o)),
       }));
       return scaleBy(mix(notes, c.sampleRate), levelOf(o));
     },
@@ -253,7 +260,14 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
     wet: 0,
     render(o, c) {
       const i = clamp01(o.intensity ?? 0.5);
-      const feel = (intensity: number, size: number): Feel => ({ ...DEFAULT_FEEL, intensity, size });
+      // pitch, ring and tone work as on the mechanical sounds; at 1 this is the approved error, sample for sample.
+      const feel = (intensity: number, size: number): Feel => ({
+        ...DEFAULT_FEEL,
+        intensity,
+        size: size * (o.pitch ?? 1),
+        tone: DEFAULT_FEEL.tone * toneOf(o),
+        ring: DEFAULT_FEEL.ring * ringOf(o),
+      });
       const knocks = [
         { at: 0, samples: render(madeOf(recipes.notch, c.material), feel(i, 1), c.seed, c.sampleRate) },
         { at: 0.09, samples: render(madeOf(recipes.notch, c.material), feel(i * 0.85, 0.8), c.seed + 1, c.sampleRate) },
@@ -271,8 +285,8 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
       const d = o.note ?? 1;
       const i = o.intensity ?? 0.2;
       const notes = [
-        { at: 0, samples: renderBell(noteIn(c.key, d + 4, CHIME_LOW), i * 0.85, c.seed, c.sampleRate, 0.4) },
-        { at: 0.13, samples: renderBell(noteIn(c.key, d + 7, CHIME_LOW), i, c.seed + 1, c.sampleRate, 0.4) },
+        { at: 0, samples: renderBell(noteIn(c.key, d + 4, CHIME_LOW), i * 0.85, c.seed, c.sampleRate, 0.4 * toneOf(o), ringOf(o)) },
+        { at: 0.13, samples: renderBell(noteIn(c.key, d + 7, CHIME_LOW), i, c.seed + 1, c.sampleRate, 0.4 * toneOf(o), ringOf(o)) },
       ];
       return scaleBy(mix(notes, c.sampleRate), levelOf(o));
     },
@@ -335,9 +349,34 @@ export function define(name: string, recipe: Recipe, defaults: Partial<Feel> = {
   custom[name] = guard(mechanical(checked, checked.about, checkFeel(defaults)));
 }
 
-/** The sound with this name, built-in or defined, or undefined. Only names that really are sounds. */
+// The extended catalogue's sounds, added by `register` when soundfeel/more is imported. A Map, like `custom`, so only
+// real names are found.
+const catalogue = new Map<string, SoundDef>();
+
+/** Adds a catalogue sound (soundfeel/more). A name that is already a sound is refused, so the core never changes. */
+export function register(name: string, def: SoundDef): void {
+  if (own(sounds, name) || catalogue.has(name)) throw new Error(`"${name}" is already a sound.`);
+  catalogue.set(name, guard(def));
+}
+
+/** Whether the catalogue already has this name (soundfeel/more, imported once or more). */
+export const registered = (name: string) => catalogue.has(name);
+
+/** The sound with this name, built-in, defined or from the catalogue, or undefined. Only names that really are sounds. */
 export function lookup(name: string): SoundDef | undefined {
-  return custom[name] ?? (own(sounds, name) ? (sounds as Record<string, SoundDef>)[name] : undefined);
+  return custom[name] ?? (own(sounds, name) ? (sounds as Record<string, SoundDef>)[name] : catalogue.get(name));
+}
+
+/**
+ * A copy of a struck sound's recipe and default feel, to derive a sound of your own from it with define():
+ * `const { recipe, defaults } = recipeOf('knock')!; define('thud', { ...recipe, level: 0.2 }, { ...defaults, ring: 0.7 })`.
+ * Works for every sound made from a recipe: the core's mechanical sounds, the catalogue's struck ones (once
+ * soundfeel/more is imported) and your own. Undefined for the others (chimes, swells, cues, phrases, pads), which
+ * are not made from a recipe. Changing the copy changes nothing else.
+ */
+export function recipeOf(name: string): { recipe: Recipe; defaults: Partial<Feel> } | undefined {
+  const def = lookup(name);
+  return def?.recipe ? structuredClone({ recipe: def.recipe, defaults: def.defaults ?? {} }) : undefined;
 }
 
 /**
@@ -350,6 +389,6 @@ export function renderSound(
   { key = 'C major', material = 'plastic', sampleRate = 48000, seed = 1 }: { key?: Key; material?: Material; sampleRate?: number; seed?: number } = {},
 ): Float32Array {
   const def = lookup(name);
-  if (!def) throw new Error(`Unknown sound "${name}". Built-in sounds: ${Object.keys(sounds).join(', ')}.`);
+  if (!def) throw new Error(`Unknown sound "${name}". Core sounds: ${Object.keys(sounds).join(', ')}; the extended catalogue's need import 'soundfeel/more' first.`);
   return def.render(options, { key: parseKey(key), material, sampleRate, seed });
 }

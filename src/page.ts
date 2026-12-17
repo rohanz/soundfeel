@@ -199,15 +199,25 @@ function near(el: Element, selector: string): Element | null {
   return at && s?.root.contains(at) ? at : null;
 }
 
-// The element's own modifiers (data-sound-note, -pitch, -ring, -tone, -seconds). They apply to automatic sounds as
-// well, so data-sound-pitch="1.3" makes an automatic link's hover smaller without taking it out of automatic mode.
+// The element's own modifiers: every number option of play() as data-sound-<option> (note, pitch, intensity, level,
+// ring, tone, seconds, wet). They apply to automatic sounds as well, so data-sound-pitch="1.3" makes an automatic
+// link's hover smaller without taking it out of automatic mode.
 function modifiers(el: Element): PlayOptions {
   const number = (name: string) => {
     const v = el.getAttribute(`data-sound-${name}`);
     // An attribute that is not a finite number is ignored (so the sound plays as it would without it).
     return v === null || v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v);
   };
-  return { note: number('note'), pitch: number('pitch'), ring: number('ring'), tone: number('tone'), seconds: number('seconds') };
+  return {
+    note: number('note'),
+    pitch: number('pitch'),
+    intensity: number('intensity'),
+    level: number('level'),
+    ring: number('ring'),
+    tone: number('tone'),
+    seconds: number('seconds'),
+    wet: number('wet'),
+  };
 }
 
 function playFrom(el: Element, kind: keyof typeof DEFAULTS, off = false) {
@@ -526,7 +536,7 @@ function playAs(name: string, options: PlayOptions, from?: Element): void {
   if (!def) {
     // Once per name, and at most WARNED_NAMES names: attribute values can be anything, and this must not grow.
     if (!st.warned.has(name) && st.warned.size < WARNED_NAMES) {
-      console.warn(`[soundfeel] Unknown sound "${name}". Built-in sounds: ${Object.keys(sounds).join(', ')}; or add your own with define().`);
+      console.warn(`[soundfeel] Unknown sound "${name}". Core sounds: ${Object.keys(sounds).join(', ')}; the extended catalogue's need import 'soundfeel/more' first; or add your own with define().`);
       st.warned.add(name);
     }
     return;

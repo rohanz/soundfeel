@@ -155,7 +155,7 @@ describe('every sound', () => {
   });
 
   it('rejects unknown names with the list of real ones', () => {
-    expect(() => renderSound('clank')).toThrow(/Built-in sounds: detent/);
+    expect(() => renderSound('clank')).toThrow(/Core sounds: detent.*soundfeel\/more/);
   });
 });
 
@@ -369,7 +369,7 @@ describe('materials', () => {
         const loud = (m: Material) => spectrum(renderSound(name, {}, { material: m })).loudness;
         expect(Math.abs(db(loud(material) / loud('plastic'))), name).toBeLessThan(5);
       }
-    });
+    }, 30000); // about 120 renders: well over vitest's 5 s default on a busy machine
   }
 
   it('the materials measure differently: metal and glass ring longest, wood shortest; glass brightest, wood dullest', () => {

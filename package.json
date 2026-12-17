@@ -1,6 +1,6 @@
 {
   "name": "soundfeel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "soundfeel: tactile interface sounds for the web, computed in the browser",
   "license": "MIT",
   "repository": {
@@ -8,7 +8,11 @@
     "url": "git+https://github.com/rohanz/soundfeel.git"
   },
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/more.js",
+    "./dist/soundfeel.more.min.js",
+    "./dist/more/*.js"
+  ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -20,6 +24,18 @@
     "./min": {
       "types": "./dist/index.d.ts",
       "default": "./dist/soundfeel.min.js"
+    },
+    "./more": {
+      "types": "./dist/more.d.ts",
+      "import": "./dist/more.js"
+    },
+    "./more/min": {
+      "types": "./dist/more.d.ts",
+      "default": "./dist/soundfeel.more.min.js"
+    },
+    "./more/*": {
+      "types": "./dist/more/*.d.ts",
+      "import": "./dist/more/*.js"
     }
   },
   "files": [
@@ -40,13 +56,15 @@
   ],
   "scripts": {
     "build": "tsup",
+    "prepack": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\" && tsup",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "measure": "tsx scripts/measure.ts",
     "e2e": "npm run build && playwright test --project=chromium",
     "e2e:all": "npm run build && playwright test",
     "demo": "npm run build && node scripts/serve.mjs",
-    "check": "npm run typecheck && npm test && npm run e2e && node scripts/size.mjs"
+    "check": "npm run typecheck && npm test && npm run e2e && node scripts/size.mjs",
+    "options-table": "tsx scripts/options-table.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.0",

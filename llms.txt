@@ -1,7 +1,8 @@
 # soundfeel
 
 > Synthesised interface sounds for websites: physically modelled clicks and switches, and chimes, swells and pads
-> tuned to one key. No audio files, no runtime dependencies, ESM with types, about 12 KB gzipped. One init() call
+> tuned to one key: 23 core sounds, and 140 more in an optional extended catalogue (163 built-in sounds, 10
+> materials). No audio files, no runtime dependencies, ESM with types, the core about 13 KB gzipped. One init() call
 > sounds ordinary links, buttons and controls by what they are (automatic mode); attributes override or silence it;
 > also playable from code. Handles the browser rules (audio only after a gesture, an on/off switch that is
 > remembered, quiet in background tabs, no clipping) with quiet defaults.
@@ -171,8 +172,9 @@ What counts as a change (for automatic mode and `data-sound-change` alike):
   it rises on open and falls on close.
 - `data-sound-note="N"`: optional, with any of the above. Scale degree for tuned sounds (see Notes and keys).
 - `data-sound-pitch="P"`: optional, with any of the above. Object size for untuned mechanical sounds: 1.3 is a
-  smaller part (higher), 0.8 a bigger one. These modifiers (and `-ring`, `-tone`, `-seconds`) also shape the
-  automatic sound of the element they are on: hover, click, state changes, slider ticks, drag pickup.
+  smaller part (higher), 0.8 a bigger one. These modifiers, and every other number option of `play()` as an
+  attribute (`-intensity`, `-level`, `-ring`, `-tone`, `-seconds`, `-wet`), also shape the automatic sound of the
+  element they are on: hover, click, state changes, slider ticks, drag pickup.
 - `data-sound-toggle`: put on a `<button type="button">` (so it never submits a form it sits in), with a label
   that does not change ("sound"). Clicking it turns sound on and off; the library owns its `aria-pressed`, setting
   it to "true"/"false" at init and on every change (style it with `[aria-pressed="true"]`; do not also set it from
@@ -195,7 +197,7 @@ init(options?: {
   root?: Document | Element;// where attributes are watched. Default document.
   allow?: () => boolean;    // asked before every sound; return false for silence (your own policy).
   auto?: boolean;           // automatic mode (see above). Default true.
-  material?: Material;      // what the mechanical sounds are made of: 'plastic' | 'wood' | 'metal' | 'glass'. Default 'plastic'.
+  material?: Material;      // what the mechanical sounds are made of: 'plastic' | 'wood' | 'metal' | 'glass' (six more with the catalogue). Default 'plastic'.
   tuning?: { [sound: string]: PlayOptions };  // per-sound defaults; see "Tuning by ear". Leave out unless asked.
   debug?: boolean;          // log every sound played or skipped, with what asked and why. Default false.
 }): void
@@ -235,6 +237,11 @@ define(name: string, recipe: Recipe, defaults?: { intensity?: number; tone?: num
 // Adds a mechanical sound of your own (see Recipes). Throws if the name is a built-in one; defining a name
 // again replaces it. Custom sounds last for the page and are not listed in `sounds`.
 
+recipeOf(name: string): { recipe: Recipe; defaults: { intensity?, tone?, size?, ring? } } | undefined
+// A copy of a struck sound's recipe and default feel, to start a sound of your own from it (see Recipes). Every
+// mechanical sound in the core, every struck sound in the catalogue once imported, and your own defined ones.
+// Undefined for sounds not made from a recipe (chimes, swells, cues, phrases, pads, the custom renders).
+
 destroy(): void   // removes all listeners, stops all sound, closes the audio context
 
 // Pure helpers: no browser needed.
@@ -248,7 +255,7 @@ keyChord(key: Key, degree: number, low? = 174.61, size? = 5): number[]  // the c
 noteHz(name: string): number                                  // 'A4' -> 440
 sounds   // the palette: sounds[name] = { family, about, use, level, wet, render }. Read it for names and facts;
          // to get samples, use renderSound() (render needs internal context).
-materials  // ['plastic', 'wood', 'metal', 'glass']
+materials  // ['plastic', 'wood', 'metal', 'glass']; catalogueMaterials (from soundfeel/more) lists the six it adds
 ```
 
 Storage: with `remember` on, the choice is kept under the localStorage key `"soundfeel"` as `"on"` or `"off"`, for
@@ -351,6 +358,7 @@ keeps its pitch, so `tine` stays in tune. Each material is trimmed to the defaul
 - `wood`: short, dull and woody; rings about a quarter shorter, energy lower.
 - `metal`: rings about twice as long and stays bright; upper resonances spread further apart.
 - `glass`: rings long and is the brightest, with almost no rub.
+- Six more with the extended catalogue (`rubber`, `ceramic`, `paper`, `stone`, `brass`, `clay`): see its last paragraph.
 
 Chimes, swells and cues other than `error` do not change with the material: they are tuned notes whose timbre
 carries the key, and the material is about the objects being pressed. One material per site. All four were
@@ -386,8 +394,8 @@ The defaults are the tested ones, balanced against each other by ear. Do not rea
 drier hover sound. `ring`, `tone` and `pitch` are multipliers on the sound's own setting, so 1 (or leaving it out)
 changes nothing; `seconds` and `wet` are absolute values, replacing the sound's own (listed below).
 
-Options for `play()` (and the attributes `data-sound-ring`, `data-sound-tone`, `data-sound-seconds`; `wet` has no
-attribute):
+Options for `play()` (and the attributes `data-sound-ring`, `data-sound-tone`, `data-sound-seconds`,
+`data-sound-wet`):
 - `ring` (mechanical sounds, 0.3 to 3): how long it rings. 0.8 is drier, 1.3 rings on. The peak stays where it was.
 - `tone` (mechanical sounds, 0.3 to 3): how short the contact is. Above 1 is harder and brighter, below 1 softer
   and duller. It brightens the snaps and clicks; the low thuds (tap, knock, discard) barely change.
@@ -434,7 +442,29 @@ to 4, `level` 0 to 1). Every sound is cut at 1.2 s whatever the recipe says. A r
 by at most 8 times: one whose modes nearly cancel at the reference hit plays quieter than its `level`, not
 thousands of times louder. A recipe's `level` is its peak at full intensity (the built-in recipes use 0.4 to 0.5); the peaks listed under
 "The sounds" are lower because each plays softer than full intensity by default. `tuned: true` makes the first mode's frequency the note,
-played at the scale degree in `note`, without the per-hit pitch drift.
+played at the scale degree in `note`, without the per-hit pitch drift. `low` (Hz) sets the register a tuned recipe's
+degree 1 starts from (default: degree 1 in C is C5); `recipeOf()` fills it in, so a derived sound keeps its octave.
+
+### Editing a built-in sound
+
+Start from a built-in sound's recipe with `recipeOf()`, change what you need, and define it under your own name.
+The copy is yours: changing it changes nothing else.
+
+```js
+import { define, play, recipeOf } from 'soundfeel';
+
+const { recipe, defaults } = recipeOf('knock');
+define('thud', { ...recipe, level: 0.3 }, { ...defaults, ring: 0.7 }); // a drier, quieter knock
+play('thud');
+
+// A catalogue sound works the same way once soundfeel/more is imported:
+const latch = recipeOf('latch');
+latch.recipe.parts[0].g = 0; // drop the slide, keep the snap
+define('snap', latch.recipe, latch.defaults);
+```
+
+For a one-off change, an option is simpler than a new sound: `play('knock', { ring: 0.7 })`, or once for the
+whole site, `init({ tuning: { knock: { ring: 0.7 } } })`.
 
 ## How to use it well
 
@@ -602,3 +632,393 @@ a new page and the fold is cut off: drop `data-sound-press` and keep hover only.
 - A link you expected to click on hover is silent: automatic mode only sounds navigation links and heading links.
   Add `data-sound-hover` to it.
 - Out of tune: all tuned sounds follow `key`; only `chord` can leave it.
+
+## Customising any sound: what each responds to
+
+Every built-in sound, core and catalogue, takes `level` and `off`, and `wet` (the reverb send, applied when it
+plays). Every one also responds audibly to a size control (`pitch` for an untuned sound, `note` and the key for a
+tuned one) and to at least one character control (`ring`, `tone`, `seconds`, `intensity` or the material). The
+table says exactly which, measured rather than asserted: an option counts when its two far settings
+(pitch 0.7 and 1.5, note 1 and 5, intensity 0.15 and 1, ring and tone 0.5 and 2, seconds 0.2 and 1.2, a chord,
+materials wood and metal) sound clearly different (for intensity, a 3 dB change also counts). An option a sound
+does not respond to is accepted and ignored. Set any of them per call, per attribute (`data-sound-ring="0.8"`) or
+once for the site (`init({ tuning: { name: { ... } } })`); to edit a struck sound more deeply, start from its
+recipe with `recipeOf()` (see Recipes). Notes on the gaps:
+
+- Material changes the struck sounds only (the core's mechanical sounds and error, and the catalogue's struck
+  ones). Chimes, swells, cues, textures, tuned voices and pads are not objects being struck, so it leaves them as
+  they are, by design.
+- `tone` changes the strike's contact; on the softest thuds and the swishes the contact is already long, so some
+  barely change (the table shows which).
+- `seconds` is a length: the swells, pads, phrases (it sets their tempo) and the timed sounds. A single strike has no
+  length of its own to set; use `ring`.
+- `chord` is for the chord swells (fold, bloom) and the pads that play a chord.
+
+<!-- options-table: generated by `npm run options-table`, do not edit by hand -->
+| Sound | Family | pitch | note, key | intensity | ring | tone | seconds | chord | material |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| detent | core mechanical | yes | - | yes | yes | yes | - | - | yes |
+| notch | core mechanical | yes | - | yes | yes | - | - | - | yes |
+| rocker | core mechanical | yes | - | yes | yes | yes | - | - | yes |
+| tine | core mechanical | - | yes | yes | yes | - | - | - | yes |
+| click | core mechanical | yes | - | yes | yes | yes | - | - | yes |
+| tap | core mechanical | yes | - | yes | yes | yes | - | - | yes |
+| knock | core mechanical | yes | - | yes | yes | yes | - | - | yes |
+| toggle | core mechanical | yes | - | yes | yes | yes | - | - | yes |
+| tick | core mechanical | yes | - | yes | yes | yes | - | - | yes |
+| copy | core mechanical | yes | - | yes | yes | yes | - | - | yes |
+| pickup | core mechanical | yes | - | yes | yes | yes | - | - | yes |
+| dismiss | core mechanical | yes | - | yes | yes | - | - | - | yes |
+| send | core mechanical | yes | - | yes | yes | - | - | - | yes |
+| discard | core mechanical | yes | - | yes | yes | yes | - | - | yes |
+| tinkle | core chime | - | yes | yes | yes | - | - | - | - |
+| bell | core chime | - | yes | yes | yes | - | - | - | - |
+| fold | core swell | - | yes | - | - | - | yes | yes | - |
+| bloom | core swell | - | yes | - | - | - | yes | yes | - |
+| lift | core swell | - | yes | - | - | - | yes | - | - |
+| settle | core swell | - | yes | - | - | - | yes | - | - |
+| success | core cue | - | yes | yes | yes | yes | - | - | - |
+| error | core cue | yes | - | yes | yes | yes | - | - | yes |
+| notify | core cue | - | yes | yes | yes | - | - | - | - |
+| latch | objects | yes | - | yes | yes | yes | - | - | yes |
+| drawer | objects | yes | - | yes | yes | - | - | - | yes |
+| shutter | objects | yes | - | yes | yes | yes | - | - | yes |
+| coin | objects | yes | - | yes | yes | yes | - | - | yes |
+| stapler | objects | yes | - | yes | yes | yes | - | - | yes |
+| pop | objects | yes | - | yes | yes | - | - | - | yes |
+| keys | objects | yes | - | yes | yes | yes | - | - | yes |
+| padlock | objects | yes | - | yes | yes | yes | - | - | yes |
+| register | objects | yes | - | yes | yes | yes | - | - | yes |
+| typewriter | objects | yes | - | yes | yes | yes | - | - | yes |
+| stamp | objects | yes | - | yes | yes | yes | - | - | yes |
+| cup | objects | yes | - | yes | yes | yes | - | - | yes |
+| bottle | objects | yes | - | yes | yes | yes | - | - | yes |
+| kettle | objects | yes | - | yes | yes | yes | - | - | yes |
+| lighter | objects | yes | - | yes | yes | yes | - | - | yes |
+| scissors | objects | yes | - | yes | yes | yes | - | - | yes |
+| marimba | instruments | - | yes | yes | yes | yes | - | - | yes |
+| woodblock | instruments | - | yes | yes | yes | - | - | - | yes |
+| triangle | instruments | - | yes | yes | yes | yes | - | - | yes |
+| mug | instruments | - | yes | yes | yes | - | - | - | yes |
+| gong | instruments | - | yes | yes | yes | yes | - | - | yes |
+| pluck | instruments | - | yes | yes | yes | yes | - | - | - |
+| kalimba | instruments | - | yes | yes | yes | yes | - | - | yes |
+| vibraphone | instruments | - | yes | yes | yes | yes | - | - | - |
+| steeldrum | instruments | - | yes | yes | yes | yes | - | - | yes |
+| bowl | instruments | - | yes | yes | yes | yes | - | - | yes |
+| cowbell | instruments | - | yes | yes | yes | - | - | - | yes |
+| xylophone | instruments | - | yes | yes | yes | - | - | - | yes |
+| harp | instruments | - | yes | yes | yes | yes | - | - | - |
+| kick | percussion | yes | - | yes | yes | - | - | - | yes |
+| snare | percussion | yes | - | yes | yes | - | - | - | yes |
+| hihat | percussion | yes | - | yes | yes | - | - | - | - |
+| openhat | percussion | yes | - | yes | yes | - | - | - | - |
+| rimshot | percussion | yes | - | yes | yes | - | - | - | yes |
+| clap | percussion | yes | - | yes | yes | yes | - | - | - |
+| shaker | percussion | yes | - | yes | yes | - | - | - | - |
+| tom | percussion | yes | - | yes | yes | - | - | - | yes |
+| tambourine | percussion | yes | - | yes | yes | yes | - | - | yes |
+| conga | percussion | yes | - | yes | yes | yes | - | - | yes |
+| page | textures | yes | - | yes | yes | yes | - | - | - |
+| rustle | textures | yes | - | yes | yes | - | - | - | - |
+| zipper | textures | yes | - | yes | yes | yes | - | - | - |
+| crumple | textures | yes | - | yes | yes | yes | - | - | - |
+| tear | textures | yes | - | yes | - | yes | - | - | - |
+| scribble | textures | yes | - | yes | yes | yes | - | - | - |
+| eraser | textures | yes | - | yes | yes | yes | - | - | - |
+| chalk | textures | yes | - | yes | yes | yes | - | - | - |
+| card | textures | yes | - | yes | yes | yes | - | - | - |
+| drip | nature | yes | - | yes | yes | - | - | - | - |
+| bubble | nature | yes | - | yes | yes | - | - | - | - |
+| splash | nature | yes | - | yes | yes | yes | - | - | - |
+| pebble | nature | yes | - | yes | yes | yes | - | - | - |
+| gravel | nature | yes | - | yes | yes | yes | - | - | - |
+| rain | nature | yes | - | yes | yes | yes | - | - | - |
+| chirp | nature | yes | - | yes | yes | yes | - | - | - |
+| crackle | nature | yes | - | yes | yes | yes | - | - | - |
+| wind | nature | yes | - | yes | yes | yes | yes | - | - |
+| boing | toys | yes | - | yes | yes | yes | - | - | - |
+| squeak | toys | yes | - | yes | - | yes | yes | - | - |
+| slidewhistle | toys | yes | - | yes | - | yes | yes | - | - |
+| windup | toys | yes | - | yes | yes | yes | - | - | yes |
+| rattle | toys | yes | - | yes | yes | yes | - | - | yes |
+| clicker | toys | yes | - | yes | yes | yes | - | - | yes |
+| collect | game | - | yes | yes | yes | yes | - | - | - |
+| powerup | game | - | yes | yes | - | yes | yes | - | - |
+| jump | game | - | yes | yes | yes | yes | - | - | - |
+| hit | game | yes | - | yes | yes | yes | - | - | - |
+| extralife | game | - | yes | yes | yes | yes | - | - | - |
+| gameover | game | - | yes | yes | yes | yes | - | - | - |
+| combo | game | - | yes | yes | yes | yes | - | - | - |
+| star | game | - | yes | yes | yes | yes | - | - | - |
+| achievement | game | - | yes | yes | yes | yes | - | - | - |
+| select | game | - | yes | yes | yes | yes | - | - | - |
+| incoming | messages | - | yes | yes | yes | yes | - | - | - |
+| outgoing | messages | - | yes | yes | yes | yes | - | - | - |
+| typing | messages | yes | - | yes | yes | yes | - | - | yes |
+| mention | messages | - | yes | yes | yes | - | - | - | - |
+| ring | messages | - | yes | yes | - | yes | yes | - | - |
+| hangup | messages | - | yes | yes | yes | yes | - | - | - |
+| reaction | messages | - | yes | yes | yes | yes | - | - | - |
+| whooshin | navigation | yes | - | yes | - | yes | yes | - | - |
+| whooshout | navigation | yes | - | yes | - | yes | yes | - | - |
+| swipe | navigation | yes | - | yes | - | yes | yes | - | - |
+| tab | navigation | - | yes | yes | yes | - | - | - | yes |
+| forward | navigation | - | yes | yes | yes | yes | - | - | yes |
+| back | navigation | - | yes | yes | yes | - | - | - | yes |
+| expand | navigation | - | yes | yes | - | yes | yes | - | - |
+| collapse | navigation | - | yes | yes | - | yes | yes | - | - |
+| keypress | input | yes | - | yes | yes | yes | - | - | yes |
+| backspace | input | yes | - | yes | yes | yes | - | - | yes |
+| valid | input | - | yes | yes | yes | yes | - | - | - |
+| invalid | input | yes | - | yes | yes | yes | - | - | - |
+| limit | input | - | yes | yes | yes | yes | - | - | yes |
+| focus | input | - | yes | yes | yes | yes | - | - | - |
+| paste | input | yes | - | yes | yes | yes | - | - | yes |
+| clear | input | yes | - | yes | yes | - | - | - | - |
+| play | media | yes | - | yes | yes | - | - | - | yes |
+| pause | media | yes | - | yes | yes | yes | - | - | yes |
+| stop | media | yes | - | yes | yes | yes | - | - | yes |
+| skip | media | yes | - | yes | yes | yes | - | - | yes |
+| rewind | media | yes | - | yes | yes | yes | - | - | - |
+| record | media | - | yes | yes | yes | yes | - | - | - |
+| mute | media | yes | yes | yes | yes | yes | - | - | yes |
+| volume | media | - | yes | yes | yes | yes | - | - | - |
+| connect | system | - | yes | yes | yes | yes | - | - | - |
+| disconnect | system | - | yes | yes | yes | yes | - | - | - |
+| sync | system | yes | yes | yes | yes | yes | - | - | - |
+| upload | system | - | yes | yes | yes | yes | yes | - | - |
+| downloaded | system | - | yes | yes | yes | yes | - | - | yes |
+| batterylow | system | - | yes | yes | yes | yes | yes | - | - |
+| poweron | system | - | yes | yes | yes | yes | yes | - | - |
+| poweroff | system | yes | yes | yes | yes | yes | - | - | yes |
+| ticktock | timers | yes | - | yes | yes | yes | - | - | yes |
+| alarm | timers | - | yes | yes | - | - | yes | - | - |
+| timeup | timers | - | yes | yes | yes | yes | - | - | yes |
+| stopwatch | timers | yes | - | yes | yes | yes | - | - | yes |
+| hourglass | timers | yes | - | yes | yes | - | yes | - | - |
+| question | motifs | - | yes | yes | yes | yes | - | - | - |
+| answer | motifs | - | yes | yes | yes | yes | yes | - | - |
+| yes | motifs | - | yes | yes | yes | yes | yes | - | yes |
+| no | motifs | - | yes | yes | yes | yes | yes | - | - |
+| nudge | motifs | - | yes | yes | yes | yes | yes | - | yes |
+| arpup | motifs | - | yes | yes | yes | yes | - | - | - |
+| arpdown | motifs | - | yes | yes | yes | yes | yes | - | yes |
+| fanfare | motifs | - | yes | yes | yes | yes | - | - | - |
+| stab | motifs | - | yes | yes | yes | yes | - | - | - |
+| ready | motifs | - | yes | yes | yes | yes | - | - | - |
+| countdown | sequences | - | yes | yes | yes | yes | yes | - | yes |
+| levelup | sequences | - | yes | yes | yes | yes | - | - | yes |
+| unlock | sequences | yes | yes | yes | yes | yes | - | - | yes |
+| undo | sequences | yes | - | yes | yes | yes | - | - | yes |
+| shimmer | swells | - | yes | yes | yes | yes | - | - | - |
+| rise | swells | - | yes | yes | yes | yes | yes | - | - |
+| fall | swells | - | yes | yes | yes | yes | yes | - | - |
+| breath | swells | - | yes | yes | yes | yes | yes | - | - |
+| warmpad | pads | - | yes | yes | yes | yes | yes | yes | - |
+| darkpad | pads | - | yes | yes | yes | yes | yes | yes | - |
+| airpad | pads | - | yes | yes | yes | yes | yes | yes | - |
+| drone | pads | - | yes | yes | yes | yes | yes | yes | - |
+| glasspad | pads | - | yes | yes | yes | yes | yes | yes | - |
+<!-- options-table end -->
+
+## Extended catalogue
+
+The core 23 above are the default: they cover an ordinary site, and they are the only sounds automatic mode uses.
+The extended catalogue is for a site that wants a specific sound or character the core does not have ("a coin
+sound when they pay", "something like a marimba", "playful sounds for a game"). Import it once, next to `init()`,
+or only the family you need:
+
+```js
+import 'soundfeel/more';          // every catalogue sound and material (about 27 KB gzipped)
+import 'soundfeel/more/objects';  // or one family (any of the families below), 1 to 9 KB each
+import 'soundfeel/more/materials';// or only the materials
+// Without a bundler: copy dist/soundfeel.more.min.js beside soundfeel.min.js and import it.
+```
+
+With the catalogue there are 163 built-in sounds: the core 23 and 140 more in 17 families. Importing adds the
+sounds and materials to the same instance: `play('latch')`, `data-sound-press="coin"`,
+`init({ tuning })`, `material`, `level`, `off`, `debug` and the number limits all work as for the core. Automatic
+mode never uses them; it keeps to the core. `allSounds` (from `soundfeel/more`) lists every built-in sound, core
+first, with its `about` and `use`.
+
+Pick a family, then a sound:
+
+| Family | What it holds | Sounds |
+| --- | --- | --- |
+| objects | real things with a clear meaning, struck; untuned (pitch) | latch, drawer, shutter, coin, stapler, pop, keys, padlock, register, typewriter, stamp, cup, bottle, kettle, lighter, scissors |
+| instruments | single tuned notes of real instruments (note, key) | marimba, woodblock, triangle, mug, gong, pluck, kalimba, vibraphone, steeldrum, bowl, cowbell, xylophone, harp |
+| percussion | a small drum kit for rhythmic or playful interfaces; untuned | kick, snare, hihat, openhat, rimshot, clap, shaker, tom, tambourine, conga |
+| textures | paper and surfaces moving; they ignore the material | page, rustle, zipper, crumple, tear, scribble, eraser, chalk, card |
+| nature | water, stones, weather and a bird, for calm or playful interfaces | drip, bubble, splash, pebble, gravel, rain, chirp, crackle, wind |
+| toys | springs, squeaks and wind-ups for playful interfaces | boing, squeak, slidewhistle, windup, rattle, clicker |
+| game | game and reward cues; tuned | collect, powerup, jump, hit, extralife, gameover, combo, star, achievement, select |
+| messages | chat and calls | incoming, outgoing, typing, mention, ring, hangup, reaction |
+| navigation | transitions: arriving, leaving, next, back, expand, collapse | whooshin, whooshout, swipe, tab, forward, back, expand, collapse |
+| input | form and keyboard feedback | keypress, backspace, valid, invalid, limit, focus, paste, clear |
+| media | playback controls | play, pause, stop, skip, rewind, record, mute, volume |
+| system | connection, sync, transfer and power states | connect, disconnect, sync, upload, downloaded, batterylow, poweron, poweroff |
+| timers | clocks, alarms and waiting | ticktock, alarm, timeup, stopwatch, hourglass |
+| motifs | short tuned figures in the key: question, answer, yes, no | question, answer, yes, no, nudge, arpup, arpdown, fanfare, stab, ready |
+| sequences | phrases made of other sounds: a count, a level up, an unlock, an undo | countdown, levelup, unlock, undo |
+| swells | tuned motions beyond the core four | shimmer, rise, fall, breath |
+| pads | short calm chords and drones, one to two seconds (seconds, chord) | warmpad, darkpad, airpad, drone, glasspad |
+
+Every catalogue sound, with its job:
+
+<!-- catalogue-table: generated by `npm run options-table`, do not edit by hand -->
+| Family | Sound | Use for |
+| --- | --- | --- |
+| objects | `latch` | something closing and staying shut: a panel or door shutting, a setting locked, a lid closed |
+| objects | `drawer` | putting something away: a panel or tray sliding shut, a sidebar closing, items stowed |
+| objects | `shutter` | capturing something: a screenshot, a photo taken, a snapshot saved |
+| objects | `coin` | money: a payment made, credit earned, something bought |
+| objects | `stapler` | attaching or pinning: pinning a message, attaching a file, fixing something in place |
+| objects | `pop` | something popping into view: a toast or badge appearing, a new chat bubble, a reaction added |
+| objects | `keys` | getting in: signing in, access granted, an account unlocked |
+| objects | `padlock` | locked or made private: a file locked, a setting secured, a space made private |
+| objects | `register` | a sale made: a checkout complete, an order paid, a purchase confirmed |
+| objects | `typewriter` | a line or entry finished: a form row done, a note saved, a paragraph committed |
+| objects | `stamp` | approved or certified: a document signed off, a request approved, an item marked done |
+| objects | `cup` | something set down: an item dropped into place, a draft set aside, a break started |
+| objects | `bottle` | a toast: a milestone celebrated, a deal closed, a team goal reached |
+| objects | `kettle` | something ready: an export finished, a long task done, a build complete |
+| objects | `lighter` | starting something: a session begun, a process launched, a stream going live |
+| objects | `scissors` | cutting: trimming a clip, splitting an item in two, cutting a selection |
+| instruments | `marimba` | a warm tuned note: steps of a friendly sequence, a gentle confirmation in a playful app |
+| instruments | `woodblock` | a beat you count by: a metronome, a timer tick, the steps of a countdown |
+| instruments | `triangle` | a bright ding for a rare moment that deserves it: a goal reached, a long timer finished |
+| instruments | `mug` | a small, homely confirmation: a casual app saying done, a break reminder, a toast in a cosy interface |
+| instruments | `gong` | marking a beginning or an end, rarely: a focus session starting or finishing, a meditation timer |
+| instruments | `pluck` | a light tuned note with character: items in a list, a gentle notification in a musical or crafty app |
+| instruments | `kalimba` | a soft, friendly tuned note: steps of a tutorial, a gentle reply in a chat, a calm game |
+| instruments | `vibraphone` | a mellow, lingering tuned note: a calm completion, a gentle welcome, an evening or relaxed theme |
+| instruments | `steeldrum` | a cheerful tuned note: a reward in a casual game, a holiday or summer theme, a playful success |
+| instruments | `bowl` | a calm start or end: a breathing exercise, a meditation timer, a mindful break beginning |
+| instruments | `cowbell` | a playful, slightly comic beat: a combo or streak in a game, a rhythm-game hit, a fun reminder |
+| instruments | `xylophone` | a crisp, playful tuned note: a correct answer in a quiz, a step in a kids app, a quick success |
+| instruments | `harp` | a graceful tuned note: a gentle welcome, a reveal, the start of something calm or elegant |
+| percussion | `kick` | the downbeat: a hit on the main beat of a rhythm game, the first beat of a bar in a beat maker |
+| percussion | `snare` | the backbeat: an off-beat hit in a rhythm game, a strong accent in a beat maker |
+| percussion | `hihat` | the pulse between beats: off-beats in a rhythm game, the subdivisions of a beat maker or a metronome |
+| percussion | `openhat` | an accent that lingers: the last beat of a bar, a lift into a new section in a rhythm game |
+| percussion | `rimshot` | a sharp accent: a perfect hit in a rhythm game, a punchline, a beat maker cue |
+| percussion | `clap` | applause in one hit: a round won, a streak, the backbeat in a playful rhythm |
+| percussion | `shaker` | a soft, busy pulse: a timer counting in beats, a waiting loop in a game, a light rhythmic accent |
+| percussion | `tom` | a fill: steps of a drum roll, a level transition, a dramatic beat in a game |
+| percussion | `tambourine` | a festive accent: a celebration in a game, a bonus collected, a party or holiday theme |
+| percussion | `conga` | a light, bouncy beat: steps of a playful rhythm, a friendly turn in a game, a step in a beat maker |
+| textures | `page` | moving through pages: the next page of a reader, a step in a multi-page form, flipping a card |
+| textures | `rustle` | gathering or sorting: items filed into a folder, a list reordered, a bag of things packed |
+| textures | `zipper` | packing things up: zipping files, archiving a project, closing a bundle |
+| textures | `crumple` | throwing something away for good: discarding a draft, clearing a canvas, deleting a note |
+| textures | `tear` | taking something off for good: detaching an item, cancelling a ticket, removing a page |
+| textures | `scribble` | writing something down: a note added, a form signed, a comment jotted |
+| textures | `eraser` | rubbing something out: clearing a field, erasing an entry, undoing a mark |
+| textures | `chalk` | pointing something out: a hint, a tip shown, a field that needs attention |
+| textures | `card` | paying or getting in: a card payment taken, a badge accepted, a pass scanned |
+| nature | `drip` | one small thing arriving: an item added to a queue, a message saved, a gentle nudge |
+| nature | `bubble` | something surfacing: a new item popping up, a chat bubble appearing, an idea saved |
+| nature | `splash` | dropping something in: a file dropped onto an upload area, an item dropped into a bucket |
+| nature | `pebble` | placing a piece: a token set down, a marker dropped on a map, a game move made |
+| nature | `gravel` | a step forward on a journey: the next stage of a walkthrough, a route step, progress on a trail |
+| nature | `rain` | several small things arriving: a feed refreshed, a batch of items synced, messages coming in |
+| nature | `chirp` | a short message out: a post published, an update shared, a cheerful hello |
+| nature | `crackle` | something warming up: a streak kept going, a hot item, a cosy welcome back |
+| nature | `wind` | a slow clearing or passing: a screen swept clean, a long transition, an empty state |
+| toys | `boing` | a playful bounce: a fun button, a mascot poked, an elastic overscroll in a playful app |
+| toys | `squeak` | a playful press: a cute button, a pet or mascot tapped, a like in a playful app |
+| toys | `slidewhistle` | going up, playfully: a level gained, something launched, a score climbing |
+| toys | `windup` | winding up: something getting ready, a timer being set, a charge building |
+| toys | `rattle` | a playful nudge: a gentle reminder, shake to refresh, a hint that something wants attention |
+| toys | `clicker` | counting one: a tally kept, a counter stepped, a vote cast |
+| game | `collect` | picking something up: an item collected, a point scored, a bonus taken in a game or a quiz |
+| game | `powerup` | gaining an ability: a power-up taken, a boost switched on, a feature upgraded in a game |
+| game | `jump` | a hop or a leap: a character jumping, skipping ahead, a small bounce in a playful interface |
+| game | `hit` | taking damage: a life lost, a wrong answer in a game, a collision |
+| game | `extralife` | a rare gift: an extra life, a free retry, a bonus credit added |
+| game | `gameover` | the end of a run: game over, time ran out on a challenge, a streak lost |
+| game | `combo` | a chain kept going: a combo or streak in a game, several right answers in a row |
+| game | `star` | a reward star: a rating earned, a favourite added in a game, a perfect score |
+| game | `achievement` | something earned for good: an achievement or badge unlocked, a course completed, a trophy |
+| game | `select` | moving through a game menu: a cursor step, a choice highlighted, a tile selected |
+| messages | `incoming` | a message received in an open conversation: a reply arriving in a chat, a new comment in a thread |
+| messages | `outgoing` | a message sent in an open conversation: a chat reply posted, a comment submitted |
+| messages | `typing` | someone else is typing: a reply being written, a person or agent composing (repeat it while they type) |
+| messages | `mention` | you were named: a mention or a direct reply to you, an assignment, a tag |
+| messages | `ring` | an incoming call: a voice or video call ringing, someone asking to join a live session |
+| messages | `hangup` | a call or live session ended: hanging up, leaving a meeting, a connection closed by the other side |
+| messages | `reaction` | a reaction landed: an emoji reaction added to a message, a like, a quick acknowledgement |
+| navigation | `whooshin` | something arriving on screen: a panel or sheet sliding in, a page entering, a drawer opening |
+| navigation | `whooshout` | something leaving the screen: a panel or sheet sliding out, a page exiting, a drawer closing |
+| navigation | `swipe` | a card swiped away: dismissing a card in a stack, swiping an item to archive, a carousel flicked |
+| navigation | `tab` | switching tabs or views in one place: a tab bar, a segmented control between pages, a view switcher (give each tab its own degree) |
+| navigation | `forward` | going on: next step of a wizard, next page, continue (back is the pair) |
+| navigation | `back` | going back: previous step, back to the list, return to where you were (forward is the pair) |
+| navigation | `expand` | more content opening in place: an accordion section, a row expanding to show details, show more |
+| navigation | `collapse` | content closing in place: an accordion section folding, details hidden, show less |
+| input | `keypress` | typing on a keyboard of your own: an on-screen keypad, a PIN pad, a word game (one per key) |
+| input | `backspace` | deleting what was typed: backspace or delete on an on-screen keyboard, removing a character or a digit |
+| input | `valid` | a field accepted as you type: a password strong enough, an email that looks right, a code that matches |
+| input | `invalid` | a field not accepted yet: a format that does not match, a required field left empty on leaving it |
+| input | `limit` | a limit reached: a character count used up, the most items allowed, a field full |
+| input | `focus` | a field taking focus: the cursor placed in a text box, a search field opened, moving to the next field |
+| input | `paste` | pasting: content pasted into a field, an item dropped in from the clipboard (copy is the pair) |
+| input | `clear` | clearing a field: the text box emptied, a search reset, a signature pad wiped |
+| media | `play` | starting playback: play on a video, an audio clip or a slideshow |
+| media | `pause` | holding playback: pause on a video, an audio clip or a slideshow |
+| media | `stop` | ending playback for good: stop, closing a player, ending a call or a presentation |
+| media | `skip` | jumping to the next item: next track, next video, skip ahead |
+| media | `rewind` | going back: rewind, skip back a few seconds, scrub to the start |
+| media | `record` | recording begins: a microphone armed, a voice note or screen capture started |
+| media | `mute` | silencing: muting a microphone, a video or a tab (off for unmuting) |
+| media | `volume` | one step of a level control: volume up or down, brightness, zoom (play note 1, 2, 3 as it rises) |
+| system | `connect` | something linked up: a device or account connected, back online, a peer joined the session |
+| system | `disconnect` | a link lost or ended: a device disconnected, gone offline, a peer left the session |
+| system | `sync` | everything up to date: a sync finished, changes merged, devices in step |
+| system | `upload` | something sent up to a server: an upload finished, a backup done, a file published |
+| system | `downloaded` | something arrived on the device: a download finished, a file saved, an offline copy ready |
+| system | `batterylow` | a gentle warning that something is running out: battery low, storage nearly full, a quota almost used |
+| system | `poweron` | something starting up, rarely: an app or device switched on, a session begun, a feature enabled for good |
+| system | `poweroff` | something shutting down, rarely: an app or device switched off, a session ended, a feature disabled |
+| timers | `ticktock` | time passing: a timer running, waiting on something slow, a reminder that a clock is ticking |
+| timers | `alarm` | a time that has come: an alarm, a reminder due now, a scheduled event starting |
+| timers | `timeup` | a timer reaching zero: a countdown finished, a focus session over, cooking time up |
+| timers | `stopwatch` | timing something by hand: a stopwatch or lap timer started or stopped, a recording armed |
+| timers | `hourglass` | waiting with a known end: a timer set, a short wait started, a slow job counting down |
+| motifs | `question` | asking something: a prompt, a confirmation dialog, a choice waiting to be made |
+| motifs | `answer` | a reply or a resolution: a question answered, a choice confirmed, a conversation turn received |
+| motifs | `yes` | agreeing: a choice accepted, an answer marked right, a permission granted |
+| motifs | `no` | a gentle refusal that is not an error: an answer marked wrong in a quiz, a choice that is not available, a declined invite |
+| motifs | `nudge` | a soft reminder: an unfinished form, a draft left open, a gentle "still there?" |
+| motifs | `arpup` | something opening up or going up: a menu expanding, a list loading in, a value increased |
+| motifs | `arpdown` | something closing or going down: a menu collapsing, items cleared away, a value decreased |
+| motifs | `fanfare` | a rare, proud moment: an achievement unlocked, a big milestone, a launch |
+| motifs | `stab` | a single musical accent: a card flipped over, a section revealed, a mode switched |
+| motifs | `ready` | something prepared and waiting for you: a download ready to open, a room ready to join, setup finished |
+| sequences | `countdown` | a short count into something: a recording starting, a game round beginning, a timed action about to fire |
+| sequences | `levelup` | progress that matters: a level reached, a streak extended, a milestone in a course |
+| sequences | `unlock` | something opening up: a feature unlocked, a locked item now available, a correct passcode |
+| sequences | `undo` | stepping back: undo, revert a change, restore an item from the bin |
+| swells | `shimmer` | something special appearing, rarely: a reward revealed, a celebration, a feature used for the first time |
+| swells | `rise` | building to an arrival: a page or panel coming in with emphasis, a step completed that leads to the next |
+| swells | `fall` | winding down: a session ending, a timer finished for the day, a calm sign-out |
+| swells | `breath` | pacing a pause: a breathing exercise, a calm wait before something starts, a slow idle reminder |
+| pads | `warmpad` | a calm moment beginning: a focus mode starting, a reading view settling in |
+| pads | `darkpad` | something serious or late: a night mode turning on, a session closing down, a sombre empty state |
+| pads | `airpad` | a page of a meditation or wellbeing app opening, a breathing exercise beginning, a soft ambient welcome |
+| pads | `drone` | holding a space while something runs: a guided session in progress, a long process starting, a calm loading state |
+| pads | `glasspad` | a gentle, bright moment: a clean slate, an empty inbox, a task list cleared |
+<!-- catalogue-table end -->
+
+The same rules as the core apply: one sound per moment, quiet by default, and the long ones only for rare
+events. Those ringing for 0.7 s or more: register, triangle, gong, pluck, kalimba, vibraphone, bowl, harp, wind,
+boing, gameover, achievement, ring, batterylow, poweron, alarm, timeup, hourglass, question, answer, arpup,
+fanfare, ready, countdown, levelup, shimmer, rise, fall, breath and every pad.
+
+Six more materials, for every struck sound, core and catalogue (ten in all with plastic, wood, metal and glass):
+`rubber` (soft and dead, almost no ring), `ceramic` (a hard, bright clink with a short ring), `paper` (a crisp
+rustle, almost no ring), `stone` (the hardest, a short dead clack), `brass` (long and warm) and `clay` (hollow and
+earthy, like an unglazed pot). Like wood, metal and glass, they keep tuned sounds in tune and are trimmed to the
+same loudness as the default. `setMaterial('clay')` or `init({ material: 'clay' })`, once `soundfeel/more` or
+`soundfeel/more/materials` is imported (a single family does not add them).

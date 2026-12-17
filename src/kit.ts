@@ -1,0 +1,39 @@
+// What the extended catalogue (src/more, published as soundfeel/more) needs from the core, in one object.
+//
+// The catalogue is a separate file in dist that imports the core at runtime (see tsup.config.ts), so the two share
+// one instance: one registry of sounds and materials, one engine. It cannot import these modules directly, or it
+// would carry its own copies, with registries nobody reads. Exported from the core as `internals`: not an API for
+// sites, and it may change in any version (the catalogue ships in the same package, so it always matches).
+// Everything here is already in the core bundle; the object itself costs a few bytes.
+import { addMaterial, allMaterials } from './materials';
+import { chordIn, noteHz, noteIn } from './music';
+import { recipes } from './recipes';
+import { CHIME_LOW, CHORD_LOW, GLIDE_LOW, levelOf, mechanical, mix, PAD_LOW, register, registered, scaleBy, sounds, TINE_LOW } from './sounds';
+import { DEFAULT_FEEL, render, seeded } from './strike';
+import { renderBell, renderBloom, renderFold, renderGlide, renderTinkle } from './tones';
+
+export const internals = {
+  register,
+  registered,
+  addMaterial,
+  allMaterials,
+  mechanical,
+  render,
+  seeded,
+  noteIn,
+  chordIn,
+  noteHz,
+  mix,
+  scaleBy,
+  levelOf,
+  renderTinkle,
+  renderBell,
+  renderGlide,
+  renderFold,
+  renderBloom,
+  sounds,
+  recipes,
+  DEFAULT_FEEL,
+  registers: { TINE_LOW, CHIME_LOW, GLIDE_LOW, CHORD_LOW, PAD_LOW },
+};
+export type Internals = typeof internals;

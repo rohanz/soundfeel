@@ -85,6 +85,7 @@ const RECIPE = {
   glideMs: [0.1, 1000],
   q: [0.1, 50],
   attackMs: [0, 1000],
+  low: [20, 8000],
 } as const satisfies Record<string, Range>;
 
 /** A recipe with every number checked and clamped; throws if its shape is wrong. Returns a new object. */
@@ -97,6 +98,7 @@ export function checkRecipe(recipe: Recipe): Recipe {
     about: String(recipe.about ?? ''),
     level: n('level', recipe.level, RECIPE.level),
     ...(recipe.tuned ? { tuned: true } : {}),
+    ...(recipe.low !== undefined ? { low: n('low', recipe.low, RECIPE.low) } : {}),
     parts: (slots(recipe.parts) as Part[]).map((part, i): Part => {
       const p = `parts[${i}]`;
       if (!part || typeof part !== 'object') throw new TypeError(`recipe.${p} must be a part, like { at: 0, contactMs: 0.3, g: 1, modes: [...] }.`);

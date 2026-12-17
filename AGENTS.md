@@ -10,10 +10,16 @@ no git remote.
 npm install
 npm test            # unit tests (vitest, Node): every sound measured as numbers, the key helper, docs consistency
 npm run typecheck   # tsc --noEmit over src, tests, scripts
-npm run build       # tsup -> dist/index.js (+ .d.ts) and dist/soundfeel.min.js (one file, no imports)
+# npm pack / npm publish run `prepack` first: it empties dist and builds fresh, so no stale hashed type chunk
+# (dist/kit-*.d.ts, shared by the per-family types) from an earlier build is packed.
+npm run build       # tsup -> dist/index.js (+ .d.ts) and dist/soundfeel.min.js (one file, no imports);
+                    #   dist/more.js (+ .d.ts) and dist/soundfeel.more.min.js (the catalogue, importing the core beside it)
 npm run e2e         # builds, then Playwright in real Chromium: automatic mode, the attribute wiring, the demo page
 npm run e2e:all     # the same in Chromium, Firefox and WebKit (see Browsers under "Not done yet" for paths)
-npm run measure     # tables: every sound (length, peak, A-weighted loudness, brightness, silent ends); each material
+npm run measure     # tables: every sound (length, peak, A-weighted loudness, brightness, silent ends); the catalogue
+                    #   with each sound's nearest neighbour by distance; each material, core and catalogue
+npm run options-table  # measure what every sound responds to; rewrite the table in llms.txt and demo/responds.json
+npx tsx scripts/catalogue-check.ts [family|name]  # the catalogue bar, per sound (see the rules below)
 npm run demo        # builds, serves http://localhost:4173/demo/ to audition every sound
 npm run check       # typecheck + unit + e2e + size, everything before calling work done
 node scripts/size.mjs   # built size, minified and gzipped
@@ -40,9 +46,24 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   state. Pure functions of one element; the reasoning is in its header.
 - `src/page.ts`: the public browser functions and the wiring: delegated listeners and one MutationObserver that
   serve both attributes and automatic mode, gesture unlock, switch, persistence, away.
-- `src/index.ts`: the public exports. Anything not exported here is internal.
+- `src/index.ts`: the public exports. Anything not exported here is internal, except `internals` (from `src/kit.ts`):
+  the core's own functions, exported only for the catalogue so both share one instance. Not an API for sites.
+- `src/more/`: the extended catalogue, `soundfeel/more`. `index.ts` registers everything (side-effect import) and
+  exports `catalogue` (by family), `allSounds` (core plus catalogue), `catalogueMaterials`, `materialNotes` and
+  `approved`. `kit.ts` is its one import of the core (`../index`, rewritten by `tsup.config.ts` to the built core
+  file beside it) and holds the helpers every family builds with: `struck`, `texture`, `phrase` (several sounds in
+  time, every option passed on uniformly) and `fit`, plus `FAMILIES`, the family order. One file per family
+  (`objects.ts` ... `pads.ts`; `game.ts` also holds the small band-limited synth voice the timers and messages use)
+  and `materials.ts`. `families/*.ts` are the per-family entry points (`soundfeel/more/<family>`, and
+  `soundfeel/more/materials`); registering twice is harmless, so they can be mixed with `soundfeel/more`.
+  `test/more.test.ts`, `test/more-limits.test.ts`, `test/options.test.ts` and `e2e/more.spec.ts` (with
+  `e2e/more.html`) test it; `test/more-fingerprints.json` holds the approved fingerprints.
 - `test/`: vitest unit tests. `e2e/`: Playwright tests; `fixture.html` (attributes), `auto.html` (ordinary
   markup for automatic mode) and `scroll.html` (long lists to scroll under a still pointer). `demo/index.html`: the audition page.
+- `scripts/catalogue-check.ts [family or name ...]`: the catalogue bar, one row per sound (level, loudness, nearest
+  neighbour, the options it responds to), failures listed; `scripts/responds.ts`: which options audibly change a
+  sound, measured; `scripts/options-table.ts` (`npm run options-table`): writes that as the table in `llms.txt`
+  and `demo/responds.json` (the demo greys out dials a sound ignores).
 - `scripts/`: measure, the shared A-weighted loudness (`spectrum.ts`, also used by the material tests), size, a
   tiny static server.
 - `scratch/acceptance/`: the acceptance test. `site-original/` is a small plain-HTML site; `site/` (round 1) and
@@ -62,6 +83,42 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   fingerprint after the owner has listened. This covers `strike.ts`, `tones.ts`, `materials.ts` (`PHYSICS`) as well
   as the recipe numbers. A future new sound is placed by `npm run measure` first, then listened to, then
   fingerprinted.
+- **The core is the library; the catalogue is optional and separate.** The 23 core sounds are the default import,
+  the only set automatic mode uses, and what every doc shows first. Nothing in `src/more` may change a core sound
+  (`test/more.test.ts` renders every core sound before and after importing it) or the simple path in the docs; the
+  catalogue lives only in the last section of `llms.txt` and one paragraph each in `README.md` and `SKILL.md`. The
+  core grew by 0.5 KB gzipped (`internals` for the catalogue, `recipeOf`, the uniform options); keep it that way:
+  catalogue code goes in `src/more`, not the core.
+- **Catalogue sounds are approved by the owner, by ear.** Every entry records its `batch`. A sound or material is
+  "not yet approved" until the owner has listened and kept it; then it goes in `approved` (`src/more/index.ts`)
+  and its fingerprint in `test/more-fingerprints.json` (the test requires both lists to match). An approved sound
+  must not change, as in the core. Before approval each must pass the bar (`scripts/catalogue-check.ts`, and the
+  same rules as tests): silent ends, at most 2.1 s, near its stated level (under 0.4), inside the core's A-weighted
+  loudness range and set by kind (clicks near the clicks, tonal near the chimes), every option extreme in every
+  catalogue material under full scale, tuned ones within 5 cents, a distance of more than 7.5 from every other
+  sound, core or catalogue (by `distance` in `scripts/spectrum.ts`; detent and pickup, the closest two different
+  core sounds, are 7.5), and customisable: an audible size control (pitch, or note when tuned) and an audible
+  character control (ring, tone, seconds, intensity or material), measured by `scripts/responds.ts`. A new
+  material must be within 1 dB of plastic's average loudness and at least 5.7 from every other material by mean
+  distance over the struck core sounds (plastic and ceramic, the closest approved pair, are 5.7).
+- **"Customisable" is measured, not asserted.** `llms.txt` has one table of what every sound responds to, written
+  by `npm run options-table` from `scripts/responds.ts`; `test/options.test.ts` fails if it is stale. Run it after
+  any change to a sound. level, off and wet apply to every sound by construction and are not in the table.
+- **Adding a batch**: one entry per sound in its family's file (a new family: add it to `FAMILIES` in kit.ts, the
+  record in index.ts, a file in `families/`), with `batch` set, an `about` that starts with its name and a `use`
+  line written like the core's. Run `npx tsx scripts/catalogue-check.ts <family>`; set `level` to the measured
+  mean peak; replace anything that fails rather than nudging it. Then `npm run options-table`, the family table in
+  `llms.txt`, and the counts in `README.md` and `llms.txt` (a test checks them). The demo needs nothing: it reads
+  `catalogue` and `demo/responds.json`. While a batch waits for the owner, the demo needs a way for him to listen
+  and give a verdict: during the 2026-12-18 round it had a "not yet approved" section with keep / tweak / drop and
+  a note per sound, copied out as text; it was retired once everything was approved and must be added back (and the
+  docs must mark the new sounds as not yet approved) for the next batch.
+- **Approving a batch** (from the owner's verdicts): drop what he dropped, change what he asked to tweak (and have
+  him listen again), then raise `APPROVED_THROUGH` in `src/more/index.ts` and run `npx tsx scripts/fingerprints.ts`,
+  which rewrites `test/more-fingerprints.json` from the code as it is (check with git that the earlier entries did
+  not change: an approved sound must not change).
+- **Dropping a sound**: delete its entry, then `npm run options-table` and the counts in the docs. If a phrase uses
+  it (grep its family record, e.g. `instruments.woodblock`), rebuild or drop the phrase too.
 - **Plastic is the sounds as designed.** `madeOf(recipe, 'plastic')` returns the recipe object itself; a test checks
   every sound renders identically with and without `material: 'plastic'`.
 - **Tuning dials at 1 change nothing.** `ring`, `tone`, `seconds`, `wet` and `init({ tuning })` are multipliers or
@@ -131,10 +188,16 @@ made under the old name and still say `detent` there; they are not part of the p
 
 ## Not done yet
 
+- **Extended catalogue**: all four batches approved by the owner on 2026-12-18 (140 sounds, and the materials
+  rubber, ceramic, paper, stone, brass and clay; clay was drafted as "bamboo" and renamed at his request), with no
+  other changes. Tried and dropped along the way: felt (4.7 from rubber), leaves (4.3 from openhat, a paper rustle
+  by spectrum), musicbox (the core tine is a music-box tooth), and as near-duplicates of core sounds in batch 1,
+  marble, a light switch, a pen click and a glockenspiel. To be published as 0.2.0, the first version with the catalogue (0.1.0 is the core alone).
+
 - **Considered and deferred (2026-12-17, from a newcomer's critique of the docs)**: owned instances
   (`createSoundfeel()`), a storage adapter or configurable storage key, action identifiers for "one sound per
   action", an unregister API for `define()`, typed overloads that catch misspelt sound names, a state/suppression
-  event API, a true subtree mute, and renaming `data-sound-off`. 0.1.0 keeps one small surface; the docs state
+  event API, a true subtree mute, and renaming `data-sound-off`. The core keeps one small surface; the docs state
   the current contracts (singleton, storage, timing rules, precedence) in tables in `llms.txt`, and
   `debug: true` covers diagnosis. Reconsider each if real integrations keep needing it.
 
@@ -157,7 +220,10 @@ made under the old name and still say `detent` there; they are not part of the p
   Safari, iOS and Android touch gestures have not been tried.
   WebKit can reopen a context after `close()` if a `resume()` was pending; `engine.close()` closes it again
   (the destroy test waits for every context to read closed).
-- Size: about 12 KB gzipped for the whole thing (8.3 KB before automatic mode, materials and the six new sounds; 11 KB before the boundary checks and debug log).
+- Size: about 13.3 KB gzipped for the core (12.8 KB before the catalogue round; 8.3 KB before automatic mode,
+  materials and the six new sounds; 11 KB before the boundary checks and debug log). The whole catalogue adds
+  26.5 KB minified and gzipped (`soundfeel.more.min.js`), only when imported; one family is 1 to 9 KB
+  (`dist/more/<family>.js`; sequences is the largest because it carries the instruments it plays).
   Unused sounds are not dropped by bundlers, because attributes and automatic mode name sounds as strings at
   runtime, so the palette must be complete. Bundled alone (esbuild, minified, gzipped): the key helpers 0.8 KB,
   `renderSound` 6.3 KB (palette and materials, no browser code), `init`/`play` 10.1 KB. That depends on the

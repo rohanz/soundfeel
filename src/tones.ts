@@ -52,13 +52,14 @@ function shape(out: Float32Array, level: number, fadeIn: number, fadeOut: number
  * gone and the attack is a few ms, a soft mallet; at 1 it is a pin. High notes
  * are also turned down a little, because the same level sounds harsher up there.
  * `intensity` (0 to 1) is loudness; even 0 is audible, at a quarter of full.
+ * `rings` scales how long it rings (the `ring` option); 1 is as approved.
  */
-export function renderTinkle(f: number, intensity: number, seed: number, sr = 48000, tone = 0.5): Float32Array {
+export function renderTinkle(f: number, intensity: number, seed: number, sr = 48000, tone = 0.5, rings = 1): Float32Array {
   const random = seeded(seed);
-  const out = new Float32Array(Math.round(0.5 * sr));
+  const out = new Float32Array(Math.round(0.5 * rings * sr));
   const t = clamp(tone, 0, 1);
-  ring(out, 0, f, 0.45, 1, sr, 0.0004 + 0.004 * (1 - t));
-  ring(out, 0, f * 2.76, 0.06, 0.25 * t, sr, 0.0003); // the strike: a bar's second overtone, very short
+  ring(out, 0, f, 0.45 * rings, 1, sr, 0.0004 + 0.004 * (1 - t));
+  ring(out, 0, f * 2.76, 0.06 * rings, 0.25 * t, sr, 0.0003); // the strike: a bar's second overtone, very short
   const i = clamp(intensity, 0, 1);
   const high = Math.min(1, Math.sqrt(900 / f));
   return shape(out, 0.2 * high * (0.25 + 0.75 * i) * (0.9 + 0.2 * random()), 0.0005, 0.01, sr);
@@ -135,16 +136,17 @@ export function renderGlide(from: number, to: number, seconds: number, level: nu
  * The strike adds a short partial at 4.2 times the note, stronger with `tone`.
  * `intensity` and `tone` work as in renderTinkle.
  */
-export function renderBell(f: number, intensity: number, seed: number, sr = 48000, tone = 0.5): Float32Array {
+export function renderBell(f: number, intensity: number, seed: number, sr = 48000, tone = 0.5, rings = 1): Float32Array {
   const random = seeded(seed);
-  const out = new Float32Array(Math.round(1.4 * sr));
+  // A longer ring is cut at 1.95 s (every sound stays under 2.1 s, notify included; the fade-out below closes it).
+  const out = new Float32Array(Math.round(Math.min(1.4 * rings, 1.95) * sr));
   // [ratio to the note, seconds to die away, gain]: lower partials ring longest, as in a real bell.
   const partials = [[0.5, 1.3, 0.35], [1, 1.2, 1], [2, 0.55, 0.4], [3, 0.25, 0.15]];
   for (const [ratio, t60, g] of partials) {
-    ring(out, 0, f * ratio, t60, g * 0.6, sr, 0.0015);
-    ring(out, 0, f * ratio * 1.0015, t60, g * 0.4, sr, 0.0015); // the twin: under 1 Hz of beating at these pitches
+    ring(out, 0, f * ratio, t60 * rings, g * 0.6, sr, 0.0015);
+    ring(out, 0, f * ratio * 1.0015, t60 * rings, g * 0.4, sr, 0.0015); // the twin: under 1 Hz of beating at these pitches
   }
-  ring(out, 0, f * 4.2, 0.04, 0.3 * clamp(tone, 0, 1), sr, 0.0003);
+  ring(out, 0, f * 4.2, 0.04 * rings, 0.3 * clamp(tone, 0, 1), sr, 0.0003);
   const i = clamp(intensity, 0, 1);
   const high = Math.min(1, Math.sqrt(900 / f));
   return shape(out, 0.16 * high * (0.25 + 0.75 * i) * (0.9 + 0.2 * random()), 0.0005, 0.02, sr);

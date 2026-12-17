@@ -99,6 +99,12 @@ wants a sound adjusted. Do not use them on your own judgement: you cannot hear t
 the tested ones. If the owner asks for a change ("the hover click is too ringy"), set it once in `init({ tuning })`
 (`{ detent: { ring: 0.8 } }`), not at every call or attribute, and point them to the demo page to find values.
 
+Likewise the extended catalogue (`import 'soundfeel/more'`, last section of `llms.txt`): the core 23 are the
+default and cover a site. Reach for the catalogue only when the owner asks for a specific sound or character the
+core lacks (a coin for payments, a marimba). Pick a family, then a sound, from the table in `llms.txt`; import
+only that family (`import 'soundfeel/more/objects'`). Its six extra materials come with `soundfeel/more`, or
+with `import 'soundfeel/more/materials'` beside a family.
+
 ## 7. What not to do
 
 - No sound that follows continuous movement (scrolling, dragging, typing as it goes), none on page load, and none

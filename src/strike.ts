@@ -47,6 +47,12 @@ export type Recipe = {
    * a third of a semitone out of tune, so it is left out.
    */
   tuned?: boolean;
+  /**
+   * For a tuned recipe: the lowest pitch (Hz) its degree 1 may take, so the note sits in the register it was
+   * designed for. Leave it out for the usual chime register (degree 1 in C is C5). recipeOf() fills it in, so a
+   * sound derived from a built-in one stays in its octave.
+   */
+  low?: number;
   parts: Part[];
 };
 

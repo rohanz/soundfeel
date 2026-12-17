@@ -260,7 +260,7 @@ test('an unknown sound name warns once and plays nothing', async ({ page }) => {
     window.soundfeel.play('clonk');
   });
   expect(messages).toHaveLength(1);
-  expect(messages[0]).toMatch(/^warning: \[soundfeel\] Unknown sound "clonk"\. Built-in sounds: detent, .* or add your own with define\(\)\.$/);
+  expect(messages[0]).toMatch(/^warning: \[soundfeel\] Unknown sound "clonk"\. Core sounds: detent, .*import .soundfeel\/more. first; or add your own with define\(\)\.$/);
   expect(await starts(page)).toBe(0);
 });
 
@@ -377,4 +377,19 @@ test('a browser without Web Audio stays silent without errors', async ({ page })
   await page.evaluate(() => window.soundfeel.play('click'));
   await settle(page);
   expect(messages).toEqual([]);
+});
+
+test('every number option is also an attribute: data-sound-level and -intensity make a press quieter', async ({ page }) => {
+  await open(page);
+  await unlock(page);
+  await settle(page);
+  const peaks = async (id: string) => {
+    const before = await starts(page);
+    await page.click(id);
+    await settle(page);
+    return page.evaluate((from) => window.__starts.slice(from).map((s) => s.peak), before);
+  };
+  const plain = (await peaks('#press'))[0];
+  const quiet = (await peaks('#press-quiet'))[0];
+  expect(quiet).toBeLessThan(plain * 0.4); // level 0.4 alone would be 0.4; intensity 0.2 lowers it further
 });
