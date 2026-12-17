@@ -30,4 +30,22 @@ describe('every sound is customisable', () => {
     const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
     expect(readme.slice(readme.indexOf(NAMES_START), readme.indexOf(NAMES_END) + NAMES_END.length)).toBe(materialNames());
   }, 600000);
+
+  it('no hand-written table in the docs says which options a sound takes: only the measured one does', () => {
+    // A hand-written one went stale (round 7 found it calling options "ignored" that change the sound). Any table
+    // whose header row names two or more options, outside the generated block, fails here.
+    const OPTION = /^(intensity|pitch|note|ring|tone|seconds|chord|ring, tone|note, key)$/;
+    const found: string[] = [];
+    for (const file of ['llms.txt', 'README.md', 'SKILL.md']) {
+      let text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+      if (text.includes(START)) text = text.slice(0, text.indexOf(START)) + text.slice(text.indexOf(END));
+      const lines = text.split('\n');
+      for (const [i, line] of lines.entries()) {
+        if (!line.startsWith('|') || !lines[i + 1]?.startsWith('| ---')) continue; // header rows only
+        const cells = line.split('|').map((c) => c.trim().replace(/`/g, ''));
+        if (cells.filter((c) => OPTION.test(c)).length >= 2) found.push(`${file}: ${line}`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
 });

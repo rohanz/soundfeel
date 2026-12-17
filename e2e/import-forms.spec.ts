@@ -21,7 +21,14 @@ for (const family of FAMILIES) {
     test.setTimeout(300000);
     const [reference, ...others] = await Promise.all([form(family, 'more'), form(family, 'family', 'more'), form(family, 'more', 'family'), form(family, 'family')]);
     expect(Object.keys(reference.renders).length, 'something is compared').toBeGreaterThan(0);
+    // Every form renders the same cases (sounds, options, keys, rates) as the reference, from every source it has,
+    // and reports the same sounds: a form that rendered fewer would otherwise pass by comparing less.
+    const cases = (r: typeof reference) => [...new Set(Object.keys(r.renders).map((l) => l.replace(/ (renderSound|more catalogue|more allSounds|more\/\S+)$/, '')))].sort();
+    const sources = { [0]: 3, [1]: 4, [2]: 4, [3]: 2 } as Record<number, number>; // renderSound plus each exported record
     for (const [i, result] of [reference, ...others].entries()) {
+      expect(Object.keys(result.same).sort(), `form ${i}: the sounds`).toEqual(Object.keys(reference.same).sort());
+      expect(cases(result), `form ${i}: the cases`).toEqual(cases(reference));
+      expect(Object.keys(result.renders).length, `form ${i}: every case from every source`).toBe(cases(reference).length * sources[i]);
       for (const [name, same] of Object.entries(result.same)) expect(same, `form ${i}: ${name} exported is the registered one`).toBe(true);
       // Each label ends with where the render came from; all must equal soundfeel/more's renderSound.
       const wrong = Object.entries(result.renders).filter(([label, h]) => h !== reference.renders[label.replace(/ (renderSound|more catalogue|more allSounds|more\/\S+)$/, ' renderSound')]);

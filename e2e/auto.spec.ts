@@ -739,3 +739,56 @@ test('what counts as shown: alerts and dialogs without a box of their own, or hi
   });
   expect(await heard(page)).toEqual(['error']);
 });
+
+// The visibility rule, row by row (the table in AGENTS.md), each row as an alert announced as it arrives and as a
+// dialog arriving, looking up (wrappers around it) and down (inside a boxless one). Round 7.
+test('the visibility rule, every row, up and down, for alerts and dialogs', async ({ page }) => {
+  await open(page);
+  const R = (inner: string, style = '') => `<div role="ROLE"${style ? ` style="${style}"` : ''}>${inner}</div>`;
+  const C = (inner: string, style = '') => R(inner, `display:contents${style ? `;${style}` : ''}`);
+  const W = (style: string, inner: string, attrs = '') => `<div${style ? ` style="${style}"` : ''}${attrs ? ` ${attrs}` : ''}>${inner}</div>`;
+  const rows: [string, string, boolean][] = [
+    ['plain', R('Text'), true],
+    // Looking up: a wrapper around the element.
+    ['up: display none', W('display:none', R('Text')), false],
+    ['up: opacity 0', W('opacity:0', R('Text')), false],
+    ['up: content-visibility hidden', W('content-visibility:hidden', R('Text')), false],
+    ['up: clip-path inset(50%)', W('clip-path:inset(50%)', R('Text', 'width:300px')), false],
+    ['up: clip rect', W('position:absolute;clip:rect(0 0 0 0)', R('Text', 'width:300px')), false],
+    ['up: 1 px, overflow hidden', W('position:absolute;width:1px;height:1px;overflow:hidden', R('Text', 'width:300px')), false],
+    ['up: aria-hidden', W('', R('Text'), 'aria-hidden="true"'), false],
+    ['up: inert', W('', R('Text'), 'inert'), false],
+    ['up: closed details', `<details><summary>s</summary>${R('Text')}</details>`, false],
+    ['up: placed off the page', W('position:absolute;left:-10000px;top:0', R('Text', 'width:300px')), false],
+    ['up: visibility hidden, inherited', W('visibility:hidden', R('Text')), false],
+    ['up: visibility hidden, overridden on the element', W('visibility:hidden', R('Text', 'visibility:visible')), true],
+    ['self: visibility hidden', R('Text', 'visibility:hidden'), false],
+    ['self: visibility hidden, a visible child', R('<span style="visibility:visible">Text</span>', 'visibility:hidden'), true],
+    // Looking down: a boxless element judged by what is in it.
+    ['down: text', C('Text'), true],
+    ['down: a plain child', C('<div>Text</div>'), true],
+    ['down: display none child', C('<div style="display:none">Text</div>'), false],
+    ['down: opacity 0 child', C('<div style="opacity:0">Text</div>'), false],
+    ['down: content-visibility hidden child', C('<div style="content-visibility:hidden">Text</div>'), false],
+    ['down: clip-path child', C('<div style="clip-path:inset(50%)">Text</div>'), false],
+    ['down: clip rect child', C('<div style="position:absolute;clip:rect(0 0 0 0)">Text</div>'), false],
+    ['down: 1 px overflow-hidden child', C('<div style="width:1px;height:1px;overflow:hidden">Text</div>'), false],
+    ['down: aria-hidden child', C('<div aria-hidden="true">Text</div>'), false],
+    ['down: inert child', C('<div inert>Text</div>'), false],
+    ['down: child placed off the page', C('<div style="position:absolute;left:-10000px">Text</div>'), false],
+    ['down: visibility hidden child', C('<div style="visibility:hidden">Text</div>'), false],
+    ['down: visibility hidden child, a visible grandchild', C('<div style="visibility:hidden"><span style="visibility:visible">Text</span></div>'), true],
+    ['down: itself visibility hidden, text', C('Text', 'visibility:hidden'), false],
+    ['down: itself visibility hidden, a visible child', C('<span style="visibility:visible">Text</span>', 'visibility:hidden'), true],
+    ['down: two deep, ending in a hidden child', C(C('<div style="opacity:0">Text</div>').replace('role="ROLE" ', '')), false],
+  ];
+  for (const [role, name] of [['alert', 'error'], ['dialog', 'bloom']]) {
+    for (const [label, html, sounds] of rows) {
+      await page.evaluate(() => document.querySelector('#host')?.remove()); // a dialog removed folds: not counted
+      await page.waitForTimeout(100);
+      await page.evaluate(() => window.__heard.splice(0));
+      await page.evaluate((h) => document.querySelector('#main')!.insertAdjacentHTML('beforeend', `<div id="host">${h}</div>`), html.replace(/ROLE/g, role));
+      expect(await heard(page), `${role}, ${label}`).toEqual(sounds ? [name] : []);
+    }
+  }
+});

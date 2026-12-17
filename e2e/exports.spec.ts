@@ -7,9 +7,18 @@ import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
+import { catalogue } from '../src/more/index';
 import { FAMILIES } from '../src/more/kit';
 
 const run = promisify(execFile);
+// The sounds exports.mjs renders for these entry points: one per family for soundfeel/more, every sound of each
+// family imported alone. A pair that renders fewer (or more) fails before any hash is compared.
+const expected = (specifiers: string[]) =>
+  [...new Set(specifiers.flatMap((s) => {
+    if (s === 'soundfeel/more') return Object.values(catalogue).map((f) => Object.keys(f)[0]);
+    const family = s.startsWith('soundfeel/more/') ? (catalogue as Record<string, Record<string, unknown>>)[s.slice(15)] : undefined;
+    return family ? Object.keys(family) : [];
+  }))].sort();
 type Seen = { oneCore: boolean; renders: Record<string, string>; materials: string[] };
 const imported = async (...specifiers: string[]) => JSON.parse((await run('node', ['e2e/exports.mjs', ...specifiers], { maxBuffer: 16 << 20 })).stdout) as Seen;
 
@@ -34,6 +43,7 @@ for (const first of entries) {
     for (const [i, s] of seen.entries()) {
       const label = pairs[i].join(' then ');
       expect(s.oneCore, `${label}: soundfeel and soundfeel/min are one instance`).toBe(true);
+      expect(Object.keys(s.renders).sort(), `${label}: the sounds rendered`).toEqual(expected(pairs[i]));
       for (const [name, h] of Object.entries(s.renders)) expect(h, `${label}: ${name}`).toBe(reference.renders[name]);
       const materials = pairs[i].some((p) => p === 'soundfeel/more' || p === 'soundfeel/more/materials');
       expect(s.materials, label).toEqual(materials ? reference.materials : ['plastic', 'wood', 'metal', 'glass']);

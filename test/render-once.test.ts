@@ -1,4 +1,5 @@
-// A sound is rendered once per play() or renderSound(), however far its notes must move: the guard first runs it at
+// A sound is rendered once per play() or renderSound(), however far its notes must move, unless that render is
+// silent (then again an octave larger, at most three times: see guard() in src/sounds.ts): the guard first runs it at
 // 200 Hz only to collect the notes it asks for (no real sample work), then renders it once at the rate asked for
 // (placing() in src/music.ts).
 // A step of a phrase is placed with the phrase, not again. (0.2.0 before this rendered a sound up to 13 times at
@@ -41,6 +42,13 @@ describe('one render per sound', () => {
         expect([rec.placings, rec.passes], `${n} ${JSON.stringify(options)}`).toEqual([1, 2]);
       }
     }
+  });
+  it('a render that came out silent is rendered again larger, at most three more times, and is heard', () => {
+    rec.placings = 0;
+    const s = renderSound('chirp', { pitch: 4 }, { sampleRate: 8000 });
+    expect(rec.placings).toBeGreaterThan(1);
+    expect(rec.placings).toBeLessThanOrEqual(4);
+    expect(s.some((x) => x !== 0)).toBe(true);
   });
   it('the pass that collects notes costs well under a millisecond, for every sound, at its extremes too', () => {
     for (const n of all) {

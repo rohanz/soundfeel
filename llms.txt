@@ -167,12 +167,14 @@ What counts as a change (for automatic mode and `data-sound-change` alike):
 
 What counts as shown (for alerts and arriving dialogs): not hidden from everyone (`aria-hidden="true"` or `inert`,
 on it or around it); rendered (no `display: none` on it or around it, which also hides what is inside a closed
-`<details>`, `<dialog>` or popover; no `content-visibility: hidden` around it); visible (`visibility`, and
-`opacity` above 0 on it and around it); and not visually hidden: a box over 1 px each way (or, for a smaller box
+`<details>`, `<dialog>` or popover; no `content-visibility: hidden` on it or around it); visible (`opacity` above
+0 on it and around it, and its own `visibility` visible: an element set `visibility: visible` inside a hidden one
+shows); and not visually hidden: a box over 1 px each way (or, for a smaller box
 that lets its content overflow, its content's), not clipped to nothing (`clip`, `clip-path: inset(50%)`, or a box
 of 1 px or less that hides its overflow, on it or on any element around it), and not placed left of or above the
 page. An element with no box of its own (`display: contents`) is shown if something
-in it is: text, or an element not itself hidden in one of these ways. Below the fold, or scrolled away, still counts as shown.
+in it is: text, or an element not itself hidden in one of these ways, or something visible inside a
+`visibility: hidden` one. Below the fold, or scrolled away, still counts as shown.
 
 - `data-sound-hover="NAME"`: plays NAME as a mouse pointer arrives on the element. Moving within the element, or
   onto marked elements nested inside it, does not play again. Not on touch. The visitor scrolling under a still
@@ -359,18 +361,18 @@ Pad (see pad()): a soft held chord under everything, for an ambient section. Rar
 
 ### Options by sound
 
-`level` and `wet` apply to every sound. yes applies, blank is ignored.
+Which options each sound responds to is measured, not written by hand: see the generated table under "Tuning by
+ear" (every sound, core and catalogue). What `note` and `off` mean for the core sounds:
 
-| sounds | intensity | pitch | note | chord | off | ring, tone | seconds |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| mechanical (all but tine) | yes | yes | | | softer and lower | yes | |
-| `tine` | yes | | yes | | softer, same note | yes | |
-| `tinkle`, `bell` | yes | | yes | | softer | | |
-| `fold`, `bloom` | | | yes (chord degree) | yes | the other one | | yes |
-| `lift`, `settle` | | | yes | | the other direction | | yes |
-| `success` | yes | | yes (its first note; then 2 and 4 degrees up) | | softer | | |
-| `notify` | yes | | yes (the phrase is degrees note + 4, then note + 7) | | softer | | |
-| `error` | yes | | | | softer | | |
+- mechanical sounds (all but `tine`) are untuned: `note` does nothing, `pitch` is their size; `off` is softer and
+  lower.
+- `tine`: `note` is its degree; `off` is softer at the same note.
+- `tinkle`, `bell`: `note` is the degree; `off` is softer.
+- `fold`, `bloom`: `note` is the degree the chord is built on, `chord` an explicit chord; `off` plays the other one.
+- `lift`, `settle`: `note` is the degree; `off` goes the other direction.
+- `success`: `note` is its first note, then 2 and 4 degrees up; `off` is softer.
+- `notify`: the phrase is degrees `note` + 4, then `note` + 7; `off` is softer.
+- `error`: untuned; `off` is softer.
 
 ## Materials
 

@@ -414,34 +414,33 @@ const PRESS_MEMORY_MS = 1000;
 const ANNOUNCERS = '.astro-route-announcer, next-route-announcer, #__next-route-announcer__, #gatsby-announcer, #svelte-announcer';
 
 // Whether `el` is shown to a sighted visitor: nothing around it hides it, and it renders something. Two separate
-// questions, so neither calls the other: the first walks up (to the root), the second down.
+// questions, so neither calls the other: the first walks up (to the root), the second down. The rule, property by
+// property, is the table in AGENTS.md ("What a sighted visitor sees decides"); keep the two in step.
 function shown(el: Element): boolean {
   return !hiddenAround(el, s?.root ?? document) && rendersSomething(el);
 }
 
-// Hidden by itself or something around it, up to the root: hidden from everyone (aria-hidden, inert); not rendered
-// (display: none, which also covers a closed <dialog> or popover; content-visibility: hidden around it; inside a
-// closed <details>, past its summary); invisible (visibility; opacity 0); or clipped to nothing (clip, clip-path
-// inset(50%) or more, or a box of 1 px or less that does not let its content overflow: the visually-hidden
-// patterns, on it or on a wrapper). Computed style for each element up the way; a box is read only for one that
-// clips. Reads only, so a whole observer batch costs at most one layout.
+// Hidden by itself or something around it, up to the root, by a property that hides a whole subtree: aria-hidden
+// or inert (closest), and per element hidesItself; also inside a closed <details>, past its summary. Not
+// visibility: a descendant can override it, so the element's own computed visibility answers that, in
+// rendersSomething. Computed style for each element up the way; a box is read only for one that clips. Reads only,
+// so a whole observer batch costs at most one layout.
 function hiddenAround(el: Element, root: Node): boolean {
-  if (el.closest('[aria-hidden=true], [inert]')) return true;
-  if (getComputedStyle(el).visibility !== 'visible') return true; // inherited: covers everything around it
+  if (el.closest(SUBTREE_HIDDEN)) return true;
   for (let at: Element | null = el; at; at = at === root ? null : at.parentElement) {
-    const style = getComputedStyle(at);
-    if (hidesItself(at, style)) return true;
-    if (at !== el && style.contentVisibility === 'hidden') return true;
+    if (hidesItself(at, getComputedStyle(at))) return true;
     if (at !== el && at.localName === 'details' && !(at as HTMLDetailsElement).open && !el.closest('summary')) return true;
   }
   return false;
 }
+const SUBTREE_HIDDEN = '[aria-hidden=true], [inert]';
 
-// What one element's own style does to it and everything in it, the same looking up (hiddenAround) or down
-// (contentShows): not rendered (display: none), transparent (opacity 0), or clipped to nothing (clip-path
-// inset(50%) or more, a clip rect of 1 px or less, or a box of 1 px or less that hides its overflow).
+// What one element's own style does to it and everything in it (no descendant can undo it), the same looking up
+// (hiddenAround) or down (contentShows): not rendered (display: none), transparent (opacity 0), its content not
+// rendered (content-visibility: hidden), or clipped to nothing (clip-path inset(50%) or more, a clip rect of 1 px or
+// less, or a box of 1 px or less that hides its overflow).
 function hidesItself(at: Element, style: CSSStyleDeclaration): boolean {
-  if (style.display === 'none' || style.opacity === '0') return true;
+  if (style.display === 'none' || style.opacity === '0' || style.contentVisibility === 'hidden') return true;
   const inset = /^inset\((\d+(?:\.\d+)?)%\)$/.exec(style.clipPath);
   if (inset && Number(inset[1]) >= 50) return true;
   const rect = /^rect\((-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px\)$/.exec(style.clip);
@@ -460,42 +459,48 @@ function hidesItself(at: Element, style: CSSStyleDeclaration): boolean {
 // scrolling reaches: the off-screen hiding pattern).
 const onPage = (box: DOMRect) => box.width > 1 && box.height > 1 && box.right + scrollX > 0 && box.bottom + scrollY > 0;
 
-// Whether `el` puts something on the page: its own box, or for an element with no box of its own (display:
-// contents) or a box of 1 px or less that lets its content overflow, its content (contentShows).
+// Whether `el` puts something on the page: its own box, if it has one and is visible (visibility hides an
+// element's own box and text only); otherwise, or when the box is 1 px or less and lets its content overflow, what
+// is in it (contentShows).
 function rendersSomething(el: Element): boolean {
   const style = getComputedStyle(el);
   const box = el.getBoundingClientRect();
-  if (style.display === 'contents' || ((box.width <= 1 || box.height <= 1) && style.overflowX === 'visible' && style.overflowY === 'visible'))
-    return contentShows(el, { left: CONTENT_LOOKS }, 0);
-  return onPage(box);
+  if (style.display !== 'contents' && style.visibility === 'visible' && onPage(box)) return true;
+  const tiny = box.width <= 1 || box.height <= 1;
+  if (style.display === 'contents' || style.visibility !== 'visible' || (tiny && style.overflowX === 'visible' && style.overflowY === 'visible'))
+    return contentShows(el, style.visibility === 'visible', { left: CONTENT_LOOKS }, 0);
+  return false;
 }
 
 // Whether anything inside `el` shows, walking down only (never back up to a parent): text directly in it with a
-// box on the page, or an element in it that its own style does not hide (hidesItself, visibility,
-// content-visibility) and that has a box on the page, or (boxless, or tiny with overflow visible) content that
-// does. Stops at the first that shows. Bounded: CONTENT_DEPTH levels and CONTENT_LOOKS nodes in all; past either
-// it answers yes, as the Range over the content did before this walk (so a deep or huge tree sounds rather than
-// being silenced by a limit).
+// box on the page, if `el` is visible (text has no visibility of its own); or an element in it not hidden by
+// anything that hides a subtree (aria-hidden, inert, hidesItself), whose own box shows if it is visible, or whose
+// content shows (examined whatever its visibility: a descendant can be visible inside a hidden one). Stops at the
+// first that shows. Bounded: CONTENT_DEPTH levels and CONTENT_LOOKS nodes in all; past either it answers yes, as
+// the Range over the content did before this walk (so a deep or huge tree sounds rather than being silenced by a
+// limit).
 const CONTENT_DEPTH = 8;
 const CONTENT_LOOKS = 200;
-function contentShows(el: Element, budget: { left: number }, depth: number): boolean {
+function contentShows(el: Element, visible: boolean, budget: { left: number }, depth: number): boolean {
   if (depth > CONTENT_DEPTH) return true;
   for (const node of el.childNodes) {
     if (--budget.left < 0) return true;
     if (node.nodeType === Node.TEXT_NODE) {
-      if (!node.textContent?.trim()) continue;
+      if (!visible || !node.textContent?.trim()) continue;
       const text = document.createRange();
       text.selectNodeContents(node);
       if (onPage(text.getBoundingClientRect())) return true;
       continue;
     }
-    if (!(node instanceof Element)) continue;
+    if (!(node instanceof Element) || node.matches(SUBTREE_HIDDEN)) continue;
     const style = getComputedStyle(node);
-    if (style.visibility !== 'visible' || hidesItself(node, style)) continue;
-    const box = node.getBoundingClientRect();
-    if (style.display !== 'contents' && onPage(box)) return true;
+    if (hidesItself(node, style)) continue;
+    const seen = style.visibility === 'visible';
+    if (seen && style.display !== 'contents' && onPage(node.getBoundingClientRect())) return true;
+    // Into its content when that can show past its own box: no box, overflow visible, or a hidden box whose
+    // content may be visible. A visible box that clips and is not on the page holds nothing that is.
     const boxless = style.display === 'contents' || (style.overflowX === 'visible' && style.overflowY === 'visible');
-    if (boxless && style.contentVisibility !== 'hidden' && contentShows(node, budget, depth + 1)) return true;
+    if ((boxless || !seen) && contentShows(node, seen, budget, depth + 1)) return true;
   }
   return false;
 }

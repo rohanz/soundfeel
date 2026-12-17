@@ -220,16 +220,11 @@ export function grainy(family: Entry['family'], batch: number, about: string, us
     wet: 0,
     render(o, c) {
       const sr = c.sampleRate;
-      let size = (o.pitch ?? 1) * (o.off ? 0.8 : 1);
+      const size = (o.pitch ?? 1) * (o.off ? 0.8 : 1);
       const ring = o.ring ?? 1;
       const intensity = Math.min(1, Math.max(0, o.intensity ?? intensity0));
       const random = k.seeded(c.seed);
       const grains = d.make(random, o.seconds ?? d.seconds ?? 1);
-      // A small size at a low rate can put every tonal grain past 0.45 of the rate, where they are left out: with no
-      // noise grains, nothing would sound (a chirp at pitch 4 at 8 kHz). Then it is made larger by octaves until the
-      // lowest point of the lowest grain fits. Untouched whenever anything would sound.
-      const lowest = Math.min(...grains.map((g) => (g.q !== undefined ? 0 : g.f * Math.min(1, g.to ?? 1))));
-      if (lowest > 0 && lowest < Infinity) while (lowest * size >= 0.45 * sr) size /= 2;
       const end = Math.max(...grains.map((g) => g.at + (g.attackMs ?? 0.3) + g.ms * ring));
       const out = new Float32Array(Math.min(Math.ceil(((end + 5) / 1000) * sr), Math.round(2 * sr)));
       for (const g of grains) addGrain(out, g, size, ring, random, sr);

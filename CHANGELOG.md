@@ -20,8 +20,8 @@ Changed
   its span, so it keeps its intervals. 0.1.0 rendered such notes as silence (a chime at note 29 at 8 kHz) or with
   wrong notes. Where every note is playable nothing changes: over 3,450 test cases (every core sound at 8 to
   96 kHz, three keys, six notes, three seeds), the 3,357 with every note playable render byte for byte as in 0.1.0.
-- A small mechanical sound at a low sample rate whose every part would be too high for the rate (a clicker at
-  pitch 4 at 8 kHz, which 0.1.0's core could also render as silence) is moved down by octaves instead.
+- A sound that renders as silence because every part is too high for a low sample rate (a clicker at pitch 4 at
+  8 kHz, which 0.1.0's core could also render as silence) is rendered again an octave lower, up to three times.
 - A partial at or above 0.45 of the sample rate is left out, never folded back as a wrong note: `lift` and
   `settle` no longer play their quiet fifth where it would be past Nyquist (0.1.0 did, folded back).
 - `play()` keeps a sound whose computation took over 16 ms (the last 8: in the catalogue, the long pads and

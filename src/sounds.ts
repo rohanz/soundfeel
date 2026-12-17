@@ -8,7 +8,7 @@ import { checkFeel, checkOptions, checkRecipe, finite } from './limits';
 import { checkMaterial, madeOf, type MaterialName } from './materials';
 import { recipes } from './recipes';
 import { DEFAULT_FEEL, peak, render, type Feel, type Recipe } from './strike';
-import { chordIn, HIGHEST_SHARE, noteHz, noteIn, parseKey, placing, placingNow, playable, type Key, type Scale } from './music';
+import { chordIn, COLLECT_RATE, HIGHEST_SHARE, noteHz, noteIn, parseKey, placing, placingNow, playable, type Key, type Scale } from './music';
 import { renderBell, renderBloom, renderFold, renderGlide, renderTinkle } from './tones';
 
 /** How to play a sound. Every field is optional; each sound has its own good defaults. */
@@ -353,11 +353,23 @@ export function guard<T extends AnySound>(def: T): T {
     };
     // Rendered once, with its notes placed for the rate (placing() in music.ts; a step of a phrase is placed with
     // the phrase).
-    if (placingNow()) return ceiling(render(checked, c));
-    return ceiling(placing(c.sampleRate, (sampleRate) => render(checked, { ...c, sampleRate })));
+    const once = (o: PlayOptions) => (placingNow() ? render(o, c) : placing(c.sampleRate, (sampleRate) => render(o, { ...c, sampleRate })));
+    let out = once(checked);
+    // A small part at a low rate can leave nothing the rate holds (every partial of a chirp or a clicker at pitch 4
+    // at 8 kHz is past 0.45 of it, and is left out): silence. Decided by the result, not predicted: a silent render
+    // of a sound asked to be heard is rendered again an octave larger, then two, then three. An ordinary render is
+    // never silent, so it is rendered once. Not inside the pass that collects notes (a step at COLLECT_RATE, which
+    // no real render runs at): there nearly everything is silent, and is thrown away.
+    const retry = c.sampleRate !== COLLECT_RATE && (checked.level ?? 1) > 0;
+    for (let octaves = 1; octaves <= SILENT_RETRIES && retry && silent(out); octaves++)
+      out = once({ ...checked, pitch: (checked.pitch ?? 1) / 2 ** octaves });
+    return ceiling(out);
   };
   return def;
 }
+
+const SILENT_RETRIES = 3;
+const silent = (samples: Float32Array) => samples.every((x) => Math.abs(x) < 1e-9);
 
 // No render peaks above CEILING (full scale), whatever the options, recipe, material, seed or rate: one that would
 // is scaled down as a whole, keeping its shape. Every approved sound at its defaults peaks well below (about 0.53 at most, notch in wood),
