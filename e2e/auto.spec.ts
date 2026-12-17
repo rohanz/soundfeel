@@ -760,6 +760,7 @@ test('the visibility rule, every row, up and down, for alerts and dialogs', asyn
     ['up: inert', W('', R('Text'), 'inert'), false],
     ['up: closed details', `<details><summary>s</summary>${R('Text')}</details>`, false],
     ['up: placed off the page', W('position:absolute;left:-10000px;top:0', R('Text', 'width:300px')), false],
+    ['self: placed off the page, an overflowing child on the page', R('<div style="position:relative;left:600px;width:200px">Text</div>', 'position:absolute;left:-400px;top:0;width:300px'), true],
     ['up: visibility hidden, inherited', W('visibility:hidden', R('Text')), false],
     ['up: visibility hidden, overridden on the element', W('visibility:hidden', R('Text', 'visibility:visible')), true],
     ['self: visibility hidden', R('Text', 'visibility:hidden'), false],

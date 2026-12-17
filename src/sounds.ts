@@ -369,7 +369,8 @@ export function guard<T extends AnySound>(def: T): T {
 }
 
 const SILENT_RETRIES = 3;
-const silent = (samples: Float32Array) => samples.every((x) => Math.abs(x) < 1e-9);
+// Exactly zero: a quiet render (level 1e-10) is still a render, and must not be transposed.
+const silent = (samples: Float32Array) => samples.every((x) => x === 0);
 
 // No render peaks above CEILING (full scale), whatever the options, recipe, material, seed or rate: one that would
 // is scaled down as a whole, keeping its shape. Every approved sound at its defaults peaks well below (about 0.53 at most, notch in wood),

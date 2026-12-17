@@ -169,8 +169,8 @@ What counts as shown (for alerts and arriving dialogs): not hidden from everyone
 on it or around it); rendered (no `display: none` on it or around it, which also hides what is inside a closed
 `<details>`, `<dialog>` or popover; no `content-visibility: hidden` on it or around it); visible (`opacity` above
 0 on it and around it, and its own `visibility` visible: an element set `visibility: visible` inside a hidden one
-shows); and not visually hidden: a box over 1 px each way (or, for a smaller box
-that lets its content overflow, its content's), not clipped to nothing (`clip`, `clip-path: inset(50%)`, or a box
+shows); and not visually hidden: a box over 1 px each way on the page (or, where its box
+does not show and it lets its content overflow, its content's), not clipped to nothing (`clip`, `clip-path: inset(50%)`, or a box
 of 1 px or less that hides its overflow, on it or on any element around it), and not placed left of or above the
 page. An element with no box of its own (`display: contents`) is shown if something
 in it is: text, or an element not itself hidden in one of these ways, or something visible inside a

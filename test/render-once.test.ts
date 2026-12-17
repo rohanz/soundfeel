@@ -50,6 +50,15 @@ describe('one render per sound', () => {
     expect(rec.placings).toBeLessThanOrEqual(4);
     expect(s.some((x) => x !== 0)).toBe(true);
   });
+  it('a quiet render is not silent: every sound at level 1e-10 is rendered once', () => {
+    const extra: string[] = [];
+    for (const n of all) {
+      rec.placings = 0;
+      renderSound(n, { level: 1e-10 }, { sampleRate: 48000 });
+      if (rec.placings !== 1) extra.push(`${n}: ${rec.placings}`);
+    }
+    expect(extra).toEqual([]);
+  });
   it('the pass that collects notes costs well under a millisecond, for every sound, at its extremes too', () => {
     for (const n of all) {
       for (const options of [{}, { note: 29 }, { note: -21 }, { chord: WIDE }, { seconds: 2, ring: 3, tone: 3, intensity: 1 }]) {

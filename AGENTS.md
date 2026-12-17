@@ -212,7 +212,8 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   `role=dialog` added to the page blooms, only if shown. Two separate questions, neither calling the other (an
   earlier version recursed forever on nested `display: contents`): `hiddenAround()` walks up from the element to the
   root; `rendersSomething()` measures the element's box if it is visible, or else, for one with no box
-  (`display: contents`), or a tiny box with overflow visible, walks down its content (`contentShows()`); stops at the
+  (`display: contents`), or one whose box does not show (hidden, tiny or off the page) and lets its content overflow,
+  walks down its content (`contentShows()`); stops at the
   first that shows, at most 8 levels and 200 nodes, past which it answers shown. A box under 2 px or left of or
   above the page does not count. The rule, property by property (this rule had a finding four review rounds
   running; change a row here, in the code and in the e2e test "the visibility rule, every row" together):

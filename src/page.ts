@@ -466,8 +466,8 @@ function rendersSomething(el: Element): boolean {
   const style = getComputedStyle(el);
   const box = el.getBoundingClientRect();
   if (style.display !== 'contents' && style.visibility === 'visible' && onPage(box)) return true;
-  const tiny = box.width <= 1 || box.height <= 1;
-  if (style.display === 'contents' || style.visibility !== 'visible' || (tiny && style.overflowX === 'visible' && style.overflowY === 'visible'))
+  // Its own box does not show (none, hidden, tiny or off the page): its content may, wherever it overflows to.
+  if (style.display === 'contents' || style.visibility !== 'visible' || (style.overflowX === 'visible' && style.overflowY === 'visible'))
     return contentShows(el, style.visibility === 'visible', { left: CONTENT_LOOKS }, 0);
   return false;
 }
