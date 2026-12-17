@@ -87,77 +87,88 @@ export function keyNote(key: Key, degree: number, low = 466.16): number {
   return noteIn(parseKey(key), degreeOf(degree), finite('low', low, REGISTER));
 }
 
-/** keyNote for a key already resolved. */
 /** The lowest a played note's fundamental may be (Hz); below it a note moves up by octaves. */
 export const LOWEST_HZ = 20;
-/**
- * The highest, as a share of the sample rate: under the point (0.45) where partials are dropped as too near Nyquist,
- * and low enough for the shortest string the catalogue's plucked string can tune (2.6 samples per period, 0.385).
- */
+/** The highest, as a share of the sample rate: under the point (0.45) where partials are dropped as too near Nyquist. */
 export const HIGHEST_SHARE = 0.38;
 /** And never above hearing, whatever the rate (at 96 and 192 kHz the share alone would allow ultrasound). */
 export const HIGHEST_HZ = 20000;
 /**
- * A note's frequency moved by whole octaves (so it stays in the key) into what can be played at this sample rate:
- * LOWEST_HZ to HIGHEST_SHARE of the rate (at most HIGHEST_HZ), or to `share` of it for a voice that needs more
- * samples per period (the plucked string). A degree within the limits can still be far outside (note -21 in a one-note
- * scale is 21 octaves down; note 29 is above Nyquist at 8 kHz). Used wherever a sound turns a note into Hz: tuned
- * recipes, the core's chimes, swells and cues, the pad, and every catalogue note. Not by the query helpers
- * (keyNote, keyChord, noteHz), which answer in the abstract. A note already inside is returned as it is, so the
- * designed sounds are untouched.
+ * Turns a note a sound is about to play into one the sample rate can play. Every sound's render goes through the
+ * guard (src/sounds.ts), which calls `placing`: it first renders the sound at 8 kHz only to collect the notes it asks
+ * for here, then picks the one whole-octave move that brings the most of them into range (none, if they all fit:
+ * the designed sounds are untouched), and renders it once for real with every note moved by that. A note still out
+ * (a sound spanning more than the rate can play) is folded on its own, by octaves, so it stays in the key.
+ * In range means LOWEST_HZ to HIGHEST_SHARE of the rate (at most HIGHEST_HZ), or to `share` of it for a voice that
+ * needs more samples per period (the plucked string). Used wherever a sound turns a note into Hz: tuned recipes, the
+ * core's chimes, swells and cues, every catalogue note. Not by the query helpers (keyNote, keyChord, noteHz), which
+ * answer in the abstract. A note derived from another (an octave up) must be derived before this, from the unplaced
+ * note, or the move would apply twice.
  */
 export function playable(f: number, sr: number, share = HIGHEST_SHARE): number {
+  asked?.push([f, share]);
+  return fold(f * 2 ** shift, sr, share);
+}
+
+/** `f` moved by whole octaves into LOWEST_HZ to `share` of the rate (at most HIGHEST_HZ), on its own. */
+export function fold(f: number, sr: number, share = HIGHEST_SHARE): number {
   const top = Math.min(share * sr, HIGHEST_HZ);
   if (!(f > 0 && f < Infinity)) return LOWEST_HZ; // unreachable from checked options; the loops below must end
-  let octaves = 0;
-  for (; f < LOWEST_HZ; f *= 2) octaves++;
-  for (; f > top; f /= 2) octaves--;
-  note(octaves, 1);
+  for (; f < LOWEST_HZ; f *= 2);
+  for (; f > top; f /= 2);
   return f;
 }
 
 /**
- * A chord moved into what the rate can play as one: every note by the same octaves, so it keeps its voicing. Only a
- * chord wider than the playable range (seven octaves and more at 8 kHz) has its notes folded one by one.
+ * The whole-octave move that puts the most of `notes` ([Hz, share]) in range at this rate; the smallest such move,
+ * so 0 when they all fit. Each note fits over a run of moves; the best is at the start or end of one of those runs.
  */
-export function playableChord(notes: number[], sr: number): number[] {
-  const top = Math.min(HIGHEST_SHARE * sr, HIGHEST_HZ);
-  let [lo, hi] = [Math.min(...notes), Math.max(...notes)];
-  let by = 1;
-  for (; hi * by > top && lo * by >= 2 * LOWEST_HZ; by /= 2);
-  for (; lo * by < LOWEST_HZ && hi * by <= top / 2; by *= 2);
-  // Moving the chord as one keeps its voicing, so it is not counted as a move (below); a note playable() still
-  // has to fold on its own is.
-  return notes.map((f) => playable(f * by, sr));
+export function octaveMove(notes: [number, number][], sr: number): number {
+  const runs = notes
+    .filter(([f]) => f > 0 && f < Infinity)
+    .map(([f, share]) => [Math.ceil(Math.log2(LOWEST_HZ / f)), Math.floor(Math.log2(Math.min(share * sr, HIGHEST_HZ) / f))]);
+  let best = 0;
+  let most = -1;
+  for (const k of [0, ...runs.flat()].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)) {
+    const fit = runs.filter(([lo, hi]) => lo <= k && k <= hi).length;
+    if (fit > most) [best, most] = [k, fit];
+  }
+  return best;
 }
 
-// Octaves playable() and playableChord() have moved notes by, up and down in all, and the most any one note was
-// moved, while counting (below). Rendering is synchronous, so one counter for the module is enough.
-let moved = { up: 0, down: 0, most: 0 };
-let depth = 0;
-function note(octaves: number, notes: number) {
-  if (octaves > 0) moved.up += octaves * notes;
-  else moved.down -= octaves * notes;
-  moved.most = Math.max(moved.most, Math.abs(octaves));
+/** A chord moved into range as one (the live pad, which no guard places): see playable. */
+export function placeChord(notes: number[], sr: number): number[] {
+  const k = octaveMove(notes.map((f) => [f, HIGHEST_SHARE]), sr);
+  return notes.map((f) => fold(f * 2 ** k, sr));
 }
 
-/** Whether a count is running: a render inside another (a phrase's step) leaves keeping the tune to the outer one. */
-export const counted = () => depth > 0;
+// The octaves every note of the sound being rendered is moved by, and the notes it asks for while they are being
+// collected. Rendering is synchronous, so module state is enough.
+let shift = 0;
+let asked: [number, number][] | undefined;
+let inside = false;
+/** The rate the collecting pass renders at: the lowest supported, so it costs a small part of the real render. */
+const COLLECT_RATE = 8000;
+
+/** Whether a sound is being placed: a render inside another (a phrase's step) is placed with the outer one. */
+export const placingNow = () => inside;
 
 /**
- * Runs `render` and says by how many octaves playable() had to move the notes it asked for. The guard on every sound
- * (src/sounds.ts) uses this to move the whole sound by octaves instead, so its notes keep their intervals.
+ * Renders a sound with its notes placed for `sr` (see playable): `render(rate)` is called twice, at COLLECT_RATE
+ * to collect the notes (its result is dropped) and at `sr` for real.
  */
-export function counting<T>(render: () => T): { value: T; up: number; down: number; most: number } {
-  const outer = moved;
-  moved = { up: 0, down: 0, most: 0 };
-  depth++;
+export function placing<T>(sr: number, render: (rate: number) => T): T {
+  inside = true;
   try {
-    const value = render();
-    return { value, ...moved };
+    asked = [];
+    render(COLLECT_RATE);
+    shift = octaveMove(asked, sr);
+    asked = undefined;
+    return render(sr);
   } finally {
-    depth--;
-    moved = outer;
+    inside = false;
+    asked = undefined;
+    shift = 0;
   }
 }
 

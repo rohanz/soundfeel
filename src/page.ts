@@ -100,11 +100,18 @@ type State = {
   warned: Set<string>;
   active: number; // when the pointer last moved, or the page was scrolled or typed in
   over: Element | null; // the hover element the pointer is in
-  // Hovering needs the pointer to have moved since what is under it appeared (see the pointerover listener):
+  // A hover sounds only after a visitor's input more recent than the last change to the page made without one (see
+  // the pointerover listener):
   at?: { x: number; y: number }; // where the mouse last was, from its own events
-  held: boolean; // the page's content changed since the mouse last moved or the visitor scrolled
-  pending: Element | null; // a hover element that arrived under a held pointer: it sounds when the pointer moves
-  pressed?: { el: Element; at: number }; // what the visitor last pressed (a pointer down or a key), and when
+  inputAt: number; // when the mouse last moved or the visitor last scrolled (wheel, scroll keys, touch)
+  scrolledAt: number; // when the visitor last scrolled
+  changedAt: number; // when content was last added, not by the visitor's scrolling
+  pending: Element | null; // a hover element that arrived under a still mouse after such a change: it sounds when the mouse moves
+  // What the visitor last pressed (a pointer down or a key), let go after PRESS_MEMORY_MS (`forget`) or when it is
+  // removed from the page; and when, which is kept (contentAdded).
+  pressed?: Element;
+  forget?: ReturnType<typeof setTimeout>;
+  pressedAt: number;
   wasAway: boolean;
   idle?: ReturnType<typeof setTimeout>;
 };
@@ -241,14 +248,25 @@ function hover(st: State, el: Element) {
 // Keys that scroll the page.
 const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' ']);
 
-// Records where the mouse is; true if it has moved since its last event (the first counts as moving). A browser
-// reports the pointer over new content under a still mouse with the same coordinates, so that is not a move.
+// Records where the mouse is; true if it has moved since its last event (the first counts as moving), and then
+// it counts as the visitor's input. A browser reports the pointer over new content under a still mouse with the
+// same coordinates, so that is not a move.
 function moved(st: State, e: PointerEvent): boolean {
   const was = st.at;
   st.at = { x: e.clientX, y: e.clientY };
   if (was && was.x === e.clientX && was.y === e.clientY) return false;
-  st.held = false;
+  st.inputAt = performance.now();
   return true;
+}
+// Content added within this long of the visitor scrolling (and after their last press) is the scrolling's doing: an
+// infinite list loading more as it is scrolled. Their scroll carries through it, so what lands under the mouse sounds.
+const SCROLL_CAUSE_MS = 1000;
+function contentAdded(st: State) {
+  const now = performance.now();
+  if (now - st.scrolledAt > SCROLL_CAUSE_MS || st.pressedAt > st.scrolledAt) st.changedAt = now;
+}
+function scrolled(st: State) {
+  st.inputAt = st.scrolledAt = performance.now();
 }
 
 // Whether automatic mode may sound `el`: it is on, the element has no attributes of its own, nothing around it
@@ -321,7 +339,7 @@ function observed(records: MutationRecord[]) {
     // Only what was added is looked at, never the whole root again: a page that adds many elements pays per element.
     for (const node of r.addedNodes) {
       if (!(node instanceof Element)) continue;
-      st.held = true; // new content: what lands under a still mouse does not hover until it moves
+      contentAdded(st); // what lands under a still mouse does not hover until it moves, unless the visitor's scroll did it
       reflect(node); // a sound switch may have arrived with a page swap
       // A live region added with its text already in, alone or inside something added with it, is announced as it
       // arrives: an alert always, a polite region when it carries data-sound-change (see `announced` below).
@@ -341,7 +359,10 @@ function observed(records: MutationRecord[]) {
     }
     for (const node of r.removedNodes) {
       if (!(node instanceof Element)) continue;
-      if (st.over && node.contains(st.over)) st.over = null; // gone from under the pointer: arriving again sounds
+      // Gone from under the pointer: arriving again sounds. Nothing removed is kept hold of.
+      if (st.over && node.contains(st.over)) st.over = null;
+      if (st.pending && node.contains(st.pending)) st.pending = null;
+      if (st.pressed && node.contains(st.pressed)) st.pressed = undefined;
       // Silenced where it was: the place it was removed from (r.target, its former parent) may have gained
       // data-sound-off while it was open, and a removed element has lost that ancestry.
       const wasSilenced = r.target instanceof Element && r.target.closest('[data-sound-off]') !== null;
@@ -353,7 +374,7 @@ function observed(records: MutationRecord[]) {
       }
     }
   }
-  const by = st.pressed && performance.now() - st.pressed.at < PRESS_MEMORY_MS ? st.pressed.el : null;
+  const by = st.pressed ?? null;
   const pressed = (el: Element) => by !== null && (el === by || el.contains(by) || by.contains(el));
   for (const c of [...changes.filter((c) => pressed(c.el)), ...changes.filter((c) => !pressed(c.el))]) c.run();
   for (const region of announced) {
@@ -371,16 +392,38 @@ const PRESS_MEMORY_MS = 1000;
 // the rule (shown(), below).
 const ANNOUNCERS = '.astro-route-announcer, next-route-announcer, #__next-route-announcer__, #gatsby-announcer, #svelte-announcer';
 
-// Whether `el` is shown to a sighted visitor: rendered (not display:none, visibility:hidden or fully transparent,
-// itself or above), not hidden from everyone (aria-hidden, inert), and not visually hidden (the screen-reader-only
-// pattern: a box of a pixel or less, or clipped to nothing).
+// Whether `el` is shown to a sighted visitor. Not if it is hidden from everyone (aria-hidden, inert, at or above
+// it); not rendered (display: none, here or above, which also covers a closed <details>, <dialog> or popover, and
+// content-visibility: hidden above it); invisible (visibility, or opacity 0 here or above); or visually hidden, the
+// screen-reader-only patterns: a box of 1 px or less that clips what is in it, clipped to nothing (clip or
+// clip-path), or placed left of or above the page, where no scrolling reaches. An element with no box of its own
+// (display: contents) is shown if something in it is. A box of 1 px or less that lets its content overflow is
+// judged by its content.
 function shown(el: Element): boolean {
-  if (el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return false;
   if (el.closest('[aria-hidden=true], [inert]')) return false;
-  const box = el.getBoundingClientRect();
-  if (box.width <= 1 || box.height <= 1) return false;
   const style = getComputedStyle(el);
-  return style.clipPath !== 'inset(50%)' && !/^rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)$/.test(style.clip);
+  if (style.visibility !== 'visible') return false;
+  if (style.display === 'contents') {
+    const text = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+    return [...el.children].some(shown) || (text && el.parentElement !== null && shown(el.parentElement));
+  }
+  if (el.checkVisibility ? !el.checkVisibility({ opacityProperty: true }) : el.getClientRects().length === 0) return false;
+  let box = el.getBoundingClientRect();
+  if ((box.width <= 1 || box.height <= 1) && style.overflowX === 'visible' && style.overflowY === 'visible') {
+    const content = document.createRange();
+    content.selectNodeContents(el);
+    box = content.getBoundingClientRect();
+  }
+  if (box.width <= 1 || box.height <= 1) return false;
+  if (box.right + scrollX <= 0 || box.bottom + scrollY <= 0) return false;
+  const inset = /^inset\((\d+(?:\.\d+)?)%\)$/.exec(style.clipPath);
+  if (inset && Number(inset[1]) >= 50) return false;
+  const rect = /^rect\((-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px,? (-?[\d.]+)px\)$/.exec(style.clip);
+  if (rect) {
+    const [top, right, bottom, left] = rect.slice(1).map(Number);
+    if (right - left <= 1 || bottom - top <= 1) return false;
+  }
+  return true;
 }
 
 // What can arrive already open, and what can leave while open (a <dialog> opened by its attribute included).
@@ -433,7 +476,10 @@ export function init(options: Omit<InitOptions, 'material'> & { material?: Mater
     warned: new Set(),
     active: -1e9,
     over: null,
-    held: false,
+    inputAt: 0,
+    scrolledAt: -Infinity,
+    pressedAt: -Infinity,
+    changedAt: -Infinity,
     pending: null,
     wasAway: false,
   };
@@ -491,7 +537,7 @@ export function init(options: Omit<InitOptions, 'material'> & { material?: Mater
       // where the pointer rests): that element sounds only once the mouse moves (see pointermove below).
       if (event.pointerType === 'mouse') moved(st, event);
       if (el && el !== st.over && event.pointerType === 'mouse') {
-        if (st.held) st.pending = el;
+        if (st.inputAt <= st.changedAt) st.pending = el;
         else hover(st, el);
       }
       if (el !== st.over && el !== st.pending) st.pending = null;
@@ -511,17 +557,28 @@ export function init(options: Omit<InitOptions, 'material'> & { material?: Mater
   );
   // The visitor scrolling (a wheel, or the keys that scroll) moves the page under a still mouse on purpose: what
   // arrives under it sounds. A page scrolling itself (to the top after a page change) does not count.
-  window.addEventListener('wheel', () => void (st.held = false), { passive: true, signal });
-  window.addEventListener('keydown', (e) => SCROLL_KEYS.has(e.key) && void (st.held = false), { signal });
+  window.addEventListener('wheel', () => scrolled(st), { passive: true, signal });
+  window.addEventListener('touchmove', () => scrolled(st), { passive: true, signal });
+  window.addEventListener('keydown', (e) => SCROLL_KEYS.has(e.key) && scrolled(st), { signal });
   // What the visitor pressed, so a press that changes several states sounds the one they pressed (see observed).
   for (const type of ['pointerdown', 'keydown'])
-    root.addEventListener(type, (e) => e.target instanceof Element && void (st.pressed = { el: e.target, at: performance.now() }), { capture: true, signal });
+    root.addEventListener(
+      type,
+      (e) => {
+        if (!(e.target instanceof Element)) return;
+        st.pressedAt = performance.now();
+        st.pressed = e.target;
+        clearTimeout(st.forget);
+        st.forget = setTimeout(() => (st.pressed = undefined), PRESS_MEMORY_MS);
+      },
+      { capture: true, signal },
+    );
   // Leaving the root (or the window) forgets the hover element, so coming straight back to it sounds again.
   root.addEventListener(
     'pointerout',
     (e) => {
       const to = (e as PointerEvent).relatedTarget;
-      if (!(to instanceof Node) || !root.contains(to)) st.over = null;
+      if (!(to instanceof Node) || !root.contains(to)) st.over = st.pending = null;
     },
     { signal },
   );
@@ -634,16 +691,17 @@ function playAs(name: string, options: PlayOptions, from?: Element): void {
   // A context the browser has not let run yet would play this late, all at once: skip it unless in a gesture.
   if (st.ctx.state !== 'running' && !activated()) return trace(st, name, from, waiting);
 
-  // A fast repeat is the same sound at the same note: a chord played as several calls (one sound, different notes)
-  // is not a repeat. The options are not checked yet (that is below), so nothing here may throw.
-  const now = performance.now();
-  const same = `${name} ${String(o.note ?? '')} ${Array.isArray(o.chord) ? o.chord.join(' ') : ''}`;
-  if (st.last.size > 256) st.last.clear(); // bounded: chords from code can be any strings
-  const gain = rapidGain(now - (st.last.get(same) ?? -Infinity));
-  if (gain === 0) return trace(st, name, from, 'the same sound played a moment ago');
-  st.last.set(same, now);
   try {
     const checked = checkOptions(o); // throws on a value that is not a finite number: warned below
+    // A fast repeat is the same sound at the same note, as it will be played: an explicit chord wins over the note,
+    // and a note is a rounded degree, 1 when not given. A chord played as several calls (one sound, different
+    // notes) is not a repeat.
+    const now = performance.now();
+    const same = `${name} ${checked.chord?.length ? checked.chord.join(' ') : Math.round(checked.note ?? 1)}`;
+    if (st.last.size > 256) st.last.clear(); // bounded: chords from code can be any strings
+    const gain = rapidGain(now - (st.last.get(same) ?? -Infinity));
+    if (gain === 0) return trace(st, name, from, 'the same sound played a moment ago');
+    st.last.set(same, now);
     const samples = def.render(checked, { key: st.key, material: st.material, sampleRate: st.ctx.sampleRate, seed: (plays++ * 7919 + Math.random() * 1e9) | 0 });
     if (gain !== 1) for (let i = 0; i < samples.length; i++) samples[i] *= gain;
     st.engine.play(samples, checked.wet ?? def.wet);
@@ -743,6 +801,7 @@ export function destroy(): void {
   s.unlock.abort();
   s.observer.disconnect();
   clearTimeout(s.idle);
+  clearTimeout(s.forget);
   s.engine?.close();
   s = undefined;
 }

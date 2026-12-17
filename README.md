@@ -13,7 +13,7 @@ Modal synthesis is textbook, and there are other small synth libraries for the w
 for interface sound specifically: physically modelled, varied, tunable sounds with a musical system and sensible
 defaults.
 
-23 core sounds in 13 KB, minified and gzipped. With the optional extended catalogue, 163 built-in sounds and 10
+23 core sounds in 15 KB, minified and gzipped. With the optional extended catalogue, 163 built-in sounds and 10
 materials. No runtime dependencies. ESM with types.
 
 ## Install

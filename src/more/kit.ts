@@ -4,21 +4,23 @@ import { internals } from '../index';
 import type { Recipe } from '../strike';
 import type { PlayOptions, SoundDef } from '../sounds';
 
-// The catalogue reaches the core only through `k`, so its notes are made playable here, once, for every renderer:
-// moved by octaves into 20 Hz to 0.38 of the sample rate (at most 20 kHz) (the core's `playable`; tuned recipes get the same in the
-// core's mechanical()). Each takes the sample rate in use, so a renderer cannot forget it. A renderer that makes
-// partials above its note drops each one at or above NYQUIST of the rate (see `fits`).
+// The catalogue reaches the core only through `k`, so its notes are placed here, once, for every renderer: moved by
+// octaves into what the sample rate can play, the whole sound together (the core's `playable`; tuned recipes get
+// the same in the core's mechanical()). Each takes the sample rate in use, so a renderer cannot forget it. A
+// renderer that makes partials above its note drops each one at or above NYQUIST of the rate (see `fits`).
 export const k = {
   ...internals,
-  noteIn: (key: Context['key'], degree: number, low: number, sr: number) => internals.playable(internals.noteIn(key, degree, low), sr),
+  /** `share`: the highest the note may be, as a share of the rate, for a voice that needs more samples a period. */
+  noteIn: (key: Context['key'], degree: number, low: number, sr: number, share?: number) =>
+    internals.playable(internals.noteIn(key, degree, low), sr, share),
   chordIn: (key: Context['key'], degree: number, low: number, size: number, sr: number) =>
-    internals.playableChord(internals.chordIn(key, degree, low, size), sr),
+    internals.chordIn(key, degree, low, size).map((f) => internals.playable(f, sr)),
   noteHz: (name: string, sr: number) => internals.playable(internals.noteHz(name), sr),
-  /** A note in the key, not yet moved into the rate's range: for a sound that derives another note from it (an
-   * octave up, say) and passes that through `playable`, so the move is counted on the note actually played. */
+  /** A note in the key, not yet placed: for a sound that derives another note from it (an octave up, say) and
+   * passes that through `playable` (placing an already placed note would move it twice). */
   unfolded: internals.noteIn,
-  /** An explicit chord (note names), each note times `by`, moved into the rate's range as one (playableChord). */
-  chordHz: (names: string[], sr: number, by = 1) => internals.playableChord(names.map((n) => internals.noteHz(n) * by), sr),
+  /** An explicit chord (note names), each note times `by`, placed. */
+  chordHz: (names: string[], sr: number, by = 1) => names.map((n) => internals.playable(internals.noteHz(n) * by, sr)),
 };
 /** The share of the sample rate a partial must stay under (the core drops struck modes there too). */
 export const NYQUIST = 0.45;

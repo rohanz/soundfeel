@@ -61,7 +61,7 @@ export const swells: Record<string, Entry> = family({
         out[n] = env * (s + (0.6 + i) * 1.5 * noise);
       }
       // The landing: a tinkle on the tonic, an octave up, struck as the sweep arrives.
-      const land = k.renderTinkle(k.playable(tonic * 2, sr), 0.3 + 0.5 * i, c.seed, sr, 0.5 * tone, o.ring ?? 1);
+      const land = k.renderTinkle(k.playable(k.unfolded(c.key, o.note ?? 1, CHIME_LOW) * 2, sr), 0.3 + 0.5 * i, c.seed, sr, 0.5 * tone, o.ring ?? 1);
       const mixed = k.mix([{ at: 0, samples: peakTo(fadeEnds(out, sr), 1) }, { at: arrive * seconds, samples: k.scaleBy(land, 3) }], sr);
       return peakTo(fadeEnds(fit(mixed, sr), sr), 0.075 * gainOf(i, 0.5) * k.levelOf(o));
     },

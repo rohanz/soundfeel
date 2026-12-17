@@ -2,7 +2,7 @@
 // generated reverb, one-shot sounds from rendered samples, and pads made of
 // live oscillators. page.ts owns when this exists; nothing here touches the
 // page or runs at import.
-import { playableChord } from './music';
+import { placeChord } from './music';
 import { reverbTail } from './tones';
 
 export type PadVoice = { setLevel(level: number): void; stop(): void };
@@ -128,7 +128,7 @@ export function createEngine(ctx: AudioContext, level: number): Engine {
     // its own slow rate while the brightness breathes: no two rates match, so
     // it never audibly repeats. It fades in within about a third of a second.
     startPad(chord, padLevel) {
-      const notes = playableChord(chord, ctx.sampleRate); // a chord the device's rate cannot play, moved by octaves
+      const notes = placeChord(chord, ctx.sampleRate); // a chord the device's rate cannot play, moved by octaves
       const sources: OscillatorNode[] = [];
       const nodes: AudioNode[] = [];
       const osc = (f: number) => {

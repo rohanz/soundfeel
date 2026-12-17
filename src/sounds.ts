@@ -8,7 +8,7 @@ import { checkFeel, checkOptions, checkRecipe, finite } from './limits';
 import { checkMaterial, madeOf, type MaterialName } from './materials';
 import { recipes } from './recipes';
 import { DEFAULT_FEEL, peak, render, type Feel, type Recipe } from './strike';
-import { chordIn, counted, counting, HIGHEST_SHARE, noteHz, noteIn, parseKey, playable, playableChord, type Key, type Scale } from './music';
+import { chordIn, HIGHEST_SHARE, noteHz, noteIn, parseKey, placing, placingNow, playable, type Key, type Scale } from './music';
 import { renderBell, renderBloom, renderFold, renderGlide, renderTinkle } from './tones';
 
 /** How to play a sound. Every field is optional; each sound has its own good defaults. */
@@ -162,12 +162,9 @@ export function mechanical(recipe: Recipe, use: string, feel: Partial<Feel> = {}
 // inside are returned unchanged, so the designed sounds are untouched (test/pitch.test.ts).
 const at = (f: number, c: RenderContext) => playable(f, c.sampleRate);
 const chordOf = (o: PlayOptions, c: RenderContext) =>
-  playableChord(o.chord?.length ? o.chord.map(noteHz) : chordIn(c.key, o.note ?? 1, CHORD_LOW), c.sampleRate);
-// A glide's low end, moved with the octave above it, so both are playable.
-const glideLow = (o: PlayOptions, c: RenderContext) => {
-  const low = noteIn(c.key, o.note ?? 1, GLIDE_LOW);
-  return playableChord([low, 2 * low], c.sampleRate)[0];
-};
+  (o.chord?.length ? o.chord.map(noteHz) : chordIn(c.key, o.note ?? 1, CHORD_LOW)).map((f) => at(f, c));
+// A glide's low end, placed with room for the octave it glides to.
+const glideLow = (o: PlayOptions, c: RenderContext) => playable(noteIn(c.key, o.note ?? 1, GLIDE_LOW), c.sampleRate, HIGHEST_SHARE / 2);
 
 // Lays `parts` into one buffer, each starting `at` seconds in.
 export function mix(parts: { at: number; samples: Float32Array }[], sr: number): Float32Array {
@@ -343,7 +340,7 @@ export function guard<T extends AnySound>(def: T): T {
   def.render = (options, context) => {
     const checked = checkOptions(options ?? {});
     // A phrase's transposition (RenderContext.shift), applied after the public range and then used up, so a phrase
-    // nested in a phrase is moved once. Bounded: a phrase's offsets and octave moves (below) are a few dozen degrees.
+    // nested in a phrase is moved once. Bounded: a phrase's offsets are a few dozen degrees.
     const { shift, ...rest } = context;
     if (shift) checked.note = (checked.note ?? 1) + Math.round(finite('shift', shift, [-256, 256]));
     const c: RenderContext = {
@@ -352,26 +349,10 @@ export function guard<T extends AnySound>(def: T): T {
       sampleRate: Math.round(finite('sampleRate', context.sampleRate, [8000, 192000])),
       seed: finite('seed', context.seed, [-(2 ** 53), 2 ** 53]),
     };
-    // Inside another sound (a phrase's step), the outer sound keeps the tune.
-    if (counted()) return ceiling(render(checked, c));
-    // Rendered as asked. If the rate could not play some of the notes, playable() moved each on its own, which
-    // breaks a run of notes (a phrase, a cue, a sequence): the sound is rendered again whole octaves of the key
-    // nearer (as far as its furthest-moved note went, then less), keeping the attempt that moved notes least, so its
-    // notes keep their intervals. At the designed notes nothing moves and the sound is rendered once, as written.
-    let best = counting(() => render(checked, c));
-    const way = best.down >= best.up ? -1 : 1;
-    const tried = new Set<number>();
-    for (let octaves = Math.min(best.most, 64); best.up + best.down > 0 && octaves > 0 && octaves <= 64 && !tried.has(octaves) && tried.size < 12; ) {
-      tried.add(octaves);
-      const next = counting(() => render({ ...checked, note: (checked.note ?? 1) + way * octaves * c.key.steps.length }, c));
-      if (next.up + next.down < best.up + best.down) best = next;
-      // Further while notes still had to move the same way (a note derived from another, an octave up, say, moves
-      // after it); nearer once some moved the other way (notes spanning more than the rate can play).
-      const further = way < 0 ? next.down > 0 && next.up === 0 : next.up > 0 && next.down === 0;
-      const nearer = way < 0 ? next.up > 0 : next.down > 0;
-      octaves += further ? 1 : nearer ? -1 : 0;
-    }
-    return ceiling(best.value);
+    // Rendered once, with its notes placed for the rate (placing() in music.ts; a step of a phrase is placed with
+    // the phrase).
+    if (placingNow()) return ceiling(render(checked, c));
+    return ceiling(placing(c.sampleRate, (sampleRate) => render(checked, { ...c, sampleRate })));
   };
   return def;
 }

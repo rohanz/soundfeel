@@ -139,7 +139,7 @@ export const instruments: Record<string, Entry> = family({
     use: 'a light tuned note with character: items in a list, a gentle notification in a musical or crafty app',
     level: 0.085,
     wet: 0.2,
-    render: (o, c) => k.scaleBy(renderPluck(k.noteIn(c.key, o.note ?? 1, GLIDE_LOW, c.sampleRate), o.intensity ?? 0.6, c.seed, c.sampleRate, o.tone ?? 1, o.ring ?? 1), 0.085 * k.levelOf(o)),
+    render: (o, c) => k.scaleBy(renderPluck(k.noteIn(c.key, o.note ?? 1, GLIDE_LOW, c.sampleRate, PLUCK_SHARE), o.intensity ?? 0.6, c.seed, c.sampleRate, o.tone ?? 1, o.ring ?? 1), 0.085 * k.levelOf(o)),
   },
 
   // ---- Batch 3 ----
@@ -388,16 +388,16 @@ function renderHarp(f: number, intensity: number, sr: number, tone: number, ring
  * a first-order allpass for the fraction of a sample the delay line cannot hold. `intensity` brightens the pluck.
  * Returns samples peaking at 1, ringing about 1.2 s to silence (with a 20 ms fade at the end).
  */
+// The loop's averaging filter takes cos(pi f / sr) off the note on every pass, so a string shorter than 5 samples
+// (C7 at 8 kHz is 3.8) dies within 2 ms: its note is kept under 0.2 of the rate.
+const PLUCK_SHARE = 0.2;
 export function renderPluck(f: number, intensity: number, seed: number, sr: number, tone = 1, rings = 1): Float32Array {
   const random = k.seeded(seed);
   // `rings` (the ring option) lengthens the decay; `tone` brightens the pluck. At 1, as approved.
   const out = new Float32Array(Math.round(1.1 * Math.min(rings, 1.7) * sr));
-  // The string must be at least 5 samples long: the loop's averaging filter takes cos(pi f / sr) off the note on
-  // every pass, so a shorter string (C7 at 8 kHz is 3.8 samples) dies within 2 ms. So at a low sample rate a very
-  // high note drops by octaves until it fits, through playable() so the move is counted and a phrase of plucks moves
-  // as one (the guard in src/sounds.ts). Also the bound for any caller: the delay line stays at most sr / 20
-  // samples. At the designed notes and rates nothing moves.
-  f = k.playable(f, sr, 0.2);
+  // The string must be at least 5 samples long (PLUCK_SHARE): the pluck sound places its note so, with the rest of
+  // its phrase; this bounds any other caller. The delay line stays at most sr / 20 samples.
+  f = k.fold(f, sr, PLUCK_SHARE);
   // One pass round the loop is d samples of delay line, half a sample in the averaging filter, and `frac` in the
   // allpass: together exactly one period.
   const period = sr / f - 0.5;

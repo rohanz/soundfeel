@@ -2,7 +2,7 @@
 
 > Synthesised interface sounds for websites: physically modelled clicks and switches, and chimes, swells and pads
 > tuned to one key: 23 core sounds, and 140 more in an optional extended catalogue (163 built-in sounds, 10
-> materials). No audio files, no runtime dependencies, ESM with types, the core about 13 KB gzipped. One init() call
+> materials). No audio files, no runtime dependencies, ESM with types, the core about 15 KB gzipped. One init() call
 > sounds ordinary links, buttons and controls by what they are (automatic mode); attributes override or silence it;
 > also playable from code. Handles the browser rules (audio only after a gesture, an on/off switch that is
 > remembered, quiet in background tabs, no clipping) with quiet defaults.
@@ -99,7 +99,7 @@ size of the page. `init({ auto: false })` turns it off and leaves only the attri
 | `<details>` opening and closing | `lift`, rising open and falling closed |
 | `<dialog>` opening and closing (including one added already open, and one removed while open); a `role=dialog`/`role=alertdialog` added to the page shown (not one added hidden by `display`, `visibility`, `opacity: 0`, `aria-hidden` or `inert`, such as a lightbox that is always in the page), and removed again | `bloom` opening, `fold` closing; one added to or removed from inside `data-sound-off` is silent; one opened or closed in place is judged by where it is at that moment; its own `data-sound-change` always wins |
 | a submit the browser refuses because a field is invalid | `error` (instead of the click) |
-| text appearing in a `role=alert` or `aria-live=assertive` region shown on the page (not one visually hidden for screen readers alone: a box of a pixel or less, or clipped to nothing, as a client-side router's route announcer is) | `error` |
+| text appearing in a `role=alert` or `aria-live=assertive` region shown on the page (see "What counts as shown" below; not one visually hidden for screen readers alone, as a client-side router's route announcer is) | `error` |
 | a `draggable=true` element picked up; something dropped on a drop target | `pickup`; `knock` |
 
 Silent: typing, focus, scrolling, page load, fine sliders, polite live regions (`role=status`,
@@ -113,7 +113,7 @@ One sound per action is done by timing, not by tracking actions, and these are i
 | --- | --- |
 | the automatic click waits 10 ms | it plays only if no sound at all was asked for (by anything: a state change, a dialog, your handler's `play()`, even one that turned out silent) since the press. So `play('copy')` in the click handler replaces the click; `play()` after an `await` usually comes later and does not |
 | automatic answers under 60 ms apart | are one action (a menu button expanding as its menu appears): only the first plays. A state change later than that plays after the click |
-| the same sound at the same note (or chord) under 14 ms after itself | is dropped; faster repeats than about 90 ms apart are turned down (to 0.4 at the fastest), so a quick run keeps a steady loudness. The same sound at different notes is not a repeat: a chord played as three `play('tine', { note })` calls sounds as three notes |
+| the same sound at the same note (or chord) under 14 ms after itself (the note as played: rounded to a degree, 1 when not given; an explicit chord instead of the note) | is dropped; faster repeats than about 90 ms apart are turned down (to 0.4 at the fastest), so a quick run keeps a steady loudness. The same sound at different notes is not a repeat: a chord played as three `play('tine', { note })` calls sounds as three notes |
 | one press that changes several states (a group of switches, one turning on and another off) | the element pressed sounds; the others are the same action |
 
 So a press whose outcome comes from a request is the click and then, later, the outcome: two sounds for two
@@ -165,10 +165,19 @@ What counts as a change (for automatic mode and `data-sound-change` alike):
 | the same inside a polite region (`role=status`, `aria-live=polite`) | only with `data-sound-change` on the region |
 | the page's first render | never |
 
+What counts as shown (for alerts and arriving dialogs): not hidden from everyone (`aria-hidden="true"` or `inert`,
+on it or around it); rendered (no `display: none` on it or around it, which also hides what is inside a closed
+`<details>`, `<dialog>` or popover; no `content-visibility: hidden` around it); visible (`visibility`, and
+`opacity` above 0 on it and around it); and not visually hidden: a box over 1 px each way (or, for a smaller box
+that lets its content overflow, its content's), not clipped to nothing (`clip`, `clip-path: inset(50%)`), and not
+placed left of or above the page. An element with no box of its own (`display: contents`) is shown if something
+in it is. Below the fold, or scrolled away, still counts as shown.
+
 - `data-sound-hover="NAME"`: plays NAME as a mouse pointer arrives on the element. Moving within the element, or
   onto marked elements nested inside it, does not play again. Not on touch. The visitor scrolling under a still
   mouse (a wheel, or the keys that scroll) counts: an element arriving under the pointer highlights and clicks,
-  once each, turned down when they come fast. The page putting an element under a still mouse (a client-side page
+  once each, turned down when they come fast, also when the scrolling makes the page add content (a list that
+  loads more as it is scrolled). The page putting an element under a still mouse by itself (a client-side page
   change, content added or replaced, the page scrolling itself) does not, until the mouse moves.
   Leaving the element, the root or the window and coming back counts as arriving again. Empty (or "true") means
   `detent`.
@@ -401,7 +410,8 @@ chords.
 
 `note` takes -21 to 29. Where a note is too high or too low for the sample rate to play (above 0.38 of the rate,
 at most 20 kHz, or under 20 Hz: note 29 of a chime at 8 kHz, note -21 in a one-note scale), the sound is moved by
-whole octaves until it can be played, all its notes together, so a cue or a phrase keeps its tune. An explicit
+whole octaves until it can be played, all its notes together, so a cue or a phrase keeps its tune (a sound
+spanning more than the rate can play has its outlying notes moved on their own). An explicit
 chord is moved the same way, as one. Notes the rate can play are never moved. `keyNote()`, `keyChord()` and
 `noteHz()` answer in the abstract and are not moved.
 

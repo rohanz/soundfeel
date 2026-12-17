@@ -63,3 +63,18 @@ test('a fast scroll stays under the fast-repeat loudness rule', async ({ page })
   const later = played.slice(1).map((p) => p.peak);
   if (later.length) expect(later.reduce((a, b) => a + b) / later.length).toBeLessThan(stated * 0.9);
 });
+
+test('an infinite list that adds items as it is scrolled still clicks for the links that arrive under the pointer', async ({ page }) => {
+  await open(page);
+  // As an infinite list does: each scroll adds more at the end, a moment later (content changing because the
+  // visitor scrolled). Firefox and WebKit report what is under the pointer once the scroll settles, after these
+  // additions: a rule that held hover after any addition was silent there (Chromium reports before them).
+  await page.evaluate(() => {
+    const list = document.querySelector('#auto')!;
+    const more = () => list.insertAdjacentHTML('beforeend', '<a href="#more">more</a>');
+    addEventListener('scroll', () => [0, 16, 32, 64, 128].forEach((ms) => setTimeout(more, ms)), { passive: true });
+  });
+  const { played, passed } = await scrollUnder(page, 150, 8, 250);
+  expect(passed).toBeGreaterThan(8);
+  expect(played.length, `${played.length} sounds for ${passed} links`).toBeGreaterThanOrEqual(6);
+});

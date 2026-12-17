@@ -633,3 +633,65 @@ test('the same sound at two notes at once plays both; at one note twice, once', 
   });
   expect(await heard(page)).toHaveLength(1);
 });
+
+test('repeats are judged on the options as played: rounded notes, the default note, and a chord over a note (round 4)', async ({ page }) => {
+  const messages: string[] = [];
+  await open(page, messages);
+  await page.evaluate(() => {
+    window.soundfeel.play('tine', { note: 1.1 });
+    window.soundfeel.play('tine', { note: 1.2 }); // both degree 1
+  });
+  expect(await heard(page)).toHaveLength(1);
+  await page.waitForTimeout(200);
+  await page.evaluate(() => {
+    window.soundfeel.play('tine');
+    window.soundfeel.play('tine', { note: 1 }); // the default note is 1
+  });
+  expect(await heard(page)).toHaveLength(1);
+  // A bad chord is warned about, not thrown out of play().
+  const threw = await page.evaluate(() => {
+    try {
+      window.soundfeel.play('bloom', { chord: [Symbol('x')] as unknown as string[] });
+      window.soundfeel.play('bloom', { chord: new Array(1e6).fill('C4') });
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  expect(threw).toBe(false);
+  expect(messages.filter((m) => m.startsWith('warning: [soundfeel] play("bloom")'))).toHaveLength(2);
+});
+
+test('what counts as shown: alerts and dialogs without a box of their own, or hidden in the ways pages hide things (round 4)', async ({ page }) => {
+  await open(page);
+  const cases: [string, string, boolean][] = [
+    ['plain', '<div role="alert" id="x"></div>', true],
+    ['display: contents', '<div role="alert" id="x" style="display:contents"></div>', true],
+    ['zero-height, overflow visible', '<div role="alert" id="x" style="height:0"></div>', true],
+    ['inside zero-size parent, overflow visible', '<div style="width:0;height:0"><div role="alert" id="x" style="width:300px"></div></div>', true],
+    ['content-visibility: hidden above', '<div style="content-visibility:hidden"><div role="alert" id="x"></div></div>', false],
+    ['off-screen left', '<div role="alert" id="x" style="position:absolute;left:-10000px;width:300px"></div>', false],
+    ['clip rect', '<div role="alert" id="x" style="position:absolute;clip:rect(1px,1px,1px,1px);width:300px"></div>', false],
+    ['clip-path inset(50%)', '<div role="alert" id="x" style="clip-path:inset(50%);width:300px"></div>', false],
+    ['one pixel, overflow hidden', '<div role="alert" id="x" style="width:1px;height:1px;overflow:hidden"></div>', false],
+    ['in a closed details', '<details><summary>s</summary><div role="alert" id="x"></div></details>', false],
+    ['in a closed popover', '<div popover><div role="alert" id="x"></div></div>', false],
+    ['in a closed dialog', '<dialog><div role="alert" id="x"></div></dialog>', false],
+    ['visibility: hidden', '<div role="alert" id="x" style="visibility:hidden"></div>', false],
+    ['opacity 0 above', '<div style="opacity:0"><div role="alert" id="x"></div></div>', false],
+  ];
+  for (const [label, html, sounds] of cases) {
+    await page.evaluate((h) => {
+      document.querySelector('#host')?.remove();
+      document.querySelector('#main')!.insertAdjacentHTML('beforeend', `<div id="host">${h}</div>`);
+    }, html);
+    await page.waitForTimeout(50);
+    await page.evaluate(() => window.__heard.splice(0));
+    await page.evaluate(() => (document.querySelector('#x')!.textContent = 'That did not work.'));
+    expect(await heard(page), label).toEqual(sounds ? ['error'] : []);
+    await page.waitForTimeout(150);
+  }
+  // The same rule for a dialog arriving: one with no box of its own blooms by its content.
+  await page.evaluate(() => document.querySelector('#main')!.insertAdjacentHTML('beforeend', '<div role="dialog" style="display:contents"><p>Hello</p></div>'));
+  expect(await heard(page)).toEqual(['bloom']);
+});

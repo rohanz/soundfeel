@@ -13,60 +13,58 @@
 //   could fold back into hearing.
 //
 // The notes each render asks for are recorded by wrapping playable() (every note in the library goes through it),
-// per attempt: the guard on every sound renders again a whole octave nearer if the rate could not play its notes.
+// leaving out the guard's pass that only collects them.
 import { describe, expect, it, vi } from 'vitest';
 import { recipeOf, renderSound, sounds, type Key, type PlayOptions } from '../src/index';
 import { catalogue } from '../src/more/index';
 import { aliases } from './spectra';
 
 const rec = vi.hoisted(() => ({
-  // The rate playable() places notes for, when the reference is rendered at a higher rate than the one it mirrors.
+  // The rate notes are placed for, when the reference is rendered at a higher rate than the one it mirrors.
   as: undefined as number | undefined,
-  // Each attempt of the current render: what it asked playable() for, what it got, and how far notes were moved.
-  attempts: [] as { asked: number[]; got: number[]; moved: number; up: number; down: number }[],
+  // True during the guard's pass that only collects notes (at 8 kHz), whose notes are not recorded.
+  collecting: false,
+  // The notes the render asked playable() for ([Hz, share]) and where each was placed.
+  asked: [] as [number, number][],
+  got: [] as number[],
 }));
 vi.mock('../src/music', async (importOriginal) => {
   const music = await importOriginal<typeof import('../src/music')>();
-  const playable = (f: number, sr: number, share?: number) => {
-    const g = music.playable(f, rec.as ?? sr, share);
-    rec.attempts.at(-1)?.asked.push(f);
-    rec.attempts.at(-1)?.got.push(g);
-    return g;
-  };
   return {
     ...music,
-    playable,
-    // The chord fold, recorded note by note: what it asked for and where each landed.
-    playableChord: (notes: number[], sr: number) => {
-      const got = music.playableChord(notes, rec.as ?? sr);
-      rec.attempts.at(-1)?.asked.push(...notes);
-      rec.attempts.at(-1)?.got.push(...got);
-      return got;
+    playable: (f: number, sr: number, share = music.HIGHEST_SHARE) => {
+      const g = music.playable(f, rec.collecting ? sr : (rec.as ?? sr), share);
+      if (!rec.collecting) {
+        rec.asked.push([f, share]);
+        rec.got.push(g);
+      }
+      return g;
     },
-    counting: <T,>(render: () => T) => {
-      const attempt = { asked: [] as number[], got: [] as number[], moved: 0, up: 0, down: 0 };
-      rec.attempts.push(attempt);
-      const r = music.counting(render);
-      Object.assign(attempt, { moved: r.up + r.down, up: r.up, down: r.down });
-      return r;
+    placing: <T,>(sr: number, render: (rate: number) => T) => {
+      let passes = 0;
+      return music.placing(rec.as ?? sr, (rate) => {
+        rec.collecting = passes++ === 0;
+        try {
+          return render(rec.collecting ? rate : sr);
+        } finally {
+          rec.collecting = false;
+        }
+      });
     },
   };
 });
-
 
 const RATES = process.env.RATES ? process.env.RATES.split(',').map(Number) : [8000, 22050, 44100, 48000, 96000, 192000];
 const KEYS: Key[] = ['C major', { tonic: 'C', scale: [0] }, { tonic: 'F#', scale: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }];
 const NOTES = [-21, 1, 15, 29];
 const CHORDS = [['C0', 'G0', 'E1'], ['C4', 'G4', 'E5'], ['G9', 'B9']];
 
-// One render, with the attempt the guard kept: the first with the fewest octaves moved (the guard keeps an attempt
-// only if it moves less than the one before).
+// One render, with the notes it asked for and where they were placed.
 function render(name: string, options: PlayOptions, key: Key, sampleRate: number) {
-  rec.attempts = [];
+  rec.asked = [];
+  rec.got = [];
   const s = renderSound(name, options, { key, sampleRate, seed: 4 });
-  const attempts = rec.attempts;
-  const kept = attempts.reduce((a, b) => (b.moved < a.moved ? b : a), attempts[0]);
-  return { s, attempts, kept };
+  return { s, asked: rec.asked, got: rec.got };
 }
 // The same, rendered at `ref` with its notes placed as `sampleRate` places them.
 function reference(name: string, options: PlayOptions, key: Key, sampleRate: number, ref: number) {
@@ -141,38 +139,34 @@ const chorded = all.filter((n) => !same(base(n), base(n, { chord: ['A3', 'E4'] }
 // A sound holds its note when, as designed (C major, note 1, 48 kHz), it asks for one note and measures within 5
 // cents of it. Phrases, chords, glides and bends do not, and are checked for audibility and shape.
 const holds = tuned.filter((n) => {
-  const { s, kept } = render(n, {}, 'C major', 48000);
-  const notes = [...new Set(kept.got)];
+  const { s, got } = render(n, {}, 'C major', 48000);
+  const notes = [...new Set(got)];
   const off = notes.length === 1 ? offBy(n, s, notes[0], 48000) : undefined;
   return off !== undefined && Math.abs(off) < 5;
 });
 
-// A render keeps its shape when the attempt kept moved no note on its own: the whole sound was moved by octaves of
-// the key, so every note it plays keeps its interval to the others. Allowed otherwise only when its notes span more
-// than the rate can play (then some must be folded on their own; the guard keeps the attempt that folds least):
-// the guard then found notes too low at one octave and too high at the next, or (a chord, which a note does not
-// move by octaves) no whole-octave move puts them all in 20 Hz to 0.38 of the rate.
-function keepsShape(attempts: { asked: number[]; up: number; down: number }[], kept: { got: number[]; moved: number }, sr: number): string | undefined {
-  if (kept.moved === 0) return undefined;
-  const asked = attempts[0].asked;
-  if (new Set(asked).size < 2) return undefined; // one note: no shape to keep
-  if (attempts.some((a) => a.up > 0) && attempts.some((a) => a.down > 0)) return undefined;
-  const top = Math.min(0.38 * sr, 20000);
-  if (Math.ceil(Math.log2(20 / Math.min(...asked))) > Math.floor(Math.log2(top / Math.max(...asked)))) return undefined;
-  return `asked ${asked.map((f) => f.toPrecision(4)).join(' ')}, played ${kept.got.map((f) => f.toFixed(0)).join(' ')}`;
+// A render keeps its shape when every note it plays is the note it asked for moved by the same octaves, so the
+// intervals are kept. Allowed otherwise only when no one whole-octave move puts all its notes in range (20 Hz to
+// their share of the rate, at most 20 kHz): then some must be folded on their own.
+function keepsShape(asked: [number, number][], got: number[], sr: number): string | undefined {
+  const moves = new Set(asked.map(([f], i) => Math.round(Math.log2(got[i] / f))));
+  if (moves.size < 2) return undefined;
+  const runs = asked.map(([f, share]) => [Math.ceil(Math.log2(20 / f)), Math.floor(Math.log2(Math.min(share * sr, 20000) / f))]);
+  if (Math.max(...runs.map((r) => r[0])) > Math.min(...runs.map((r) => r[1]))) return undefined;
+  return `asked ${asked.map(([f]) => f.toPrecision(4)).join(' ')}, played ${got.map((f) => f.toFixed(0)).join(' ')}`;
 }
 
 function check(n: string, options: PlayOptions, key: Key, sampleRate: number, standard: number, label: string) {
-  const { s, attempts, kept } = render(n, options, key, sampleRate);
+  const { s, asked, got } = render(n, options, key, sampleRate);
   // Audible: within 46 dB of the sound's own default peak at this rate. A note near the top of the range keeps few
   // of its partials and is quieter; the failures this catches were silent (0, or 1e-6).
   expect(peak(s), label).toBeGreaterThan(standard / 200);
   if (holds.includes(n) && !options.chord) {
-    const notes = [...new Set(kept.got)];
+    const notes = [...new Set(got)];
     const off = notes.length === 1 ? offBy(n, s, notes[0], sampleRate) : undefined;
     if (off !== undefined) expect(Math.abs(off), `${label}: cents`).toBeLessThan(5);
   }
-  expect(keepsShape(attempts, kept, sampleRate), `${label}: shape`).toBeUndefined();
+  expect(keepsShape(asked, got, sampleRate), `${label}: shape`).toBeUndefined();
   return s;
 }
 
@@ -227,8 +221,8 @@ describe('every sound that takes a note, at every rate, key and note end', () =>
 describe('the plucked string at short periods', () => {
   it('plays its note within 5 cents down to 5 samples a period, at 8 and 22.05 kHz', () => {
     for (const [note, sampleRate] of [[8, 8000], [15, 8000], [15, 22050], [22, 22050], [29, 22050], [22, 44100], [29, 44100]] as const) {
-      const { s, kept } = render('pluck', { note }, 'C major', sampleRate);
-      const target = kept.got[0];
+      const { s, got } = render('pluck', { note }, 'C major', sampleRate);
+      const target = got[0];
       expect(sampleRate / target, `${note} at ${sampleRate}`).toBeGreaterThan(5);
       const to = 4 + Math.round((40 / target) * sampleRate);
       expect(Math.abs(cents(pitchNear(s, target, sampleRate, 4, to), target)), `${note} at ${sampleRate}`).toBeLessThan(5);
@@ -241,14 +235,21 @@ describe('reported cases', () => {
   it('stab (FM) at 8 kHz in a one-note F# key: no alias of its harmonics', () => {
     // A voice at 2,960 Hz: its second harmonic folded to 2,080 Hz, -24.5 dB against the voice.
     const key: Key = { tonic: 'F#', scale: [0] };
-    const { s, kept } = render('stab', {}, key, 8000);
-    expect(kept.got.map(Math.round)).toContain(2960);
+    const { s, got } = render('stab', {}, key, 8000);
+    expect(got.map(Math.round)).toContain(2960);
     expect(aliases(s, 8000, reference('stab', {}, key, 8000, 32000), 32000)).toEqual([]);
+  });
+  it('stab (FM) at 8 kHz at full tone and intensity in a C major triad scale: no alias', () => {
+    // Round 4: a choice between computed FM and a sum of harmonics, made on a signed Bessel value, chose plain FM
+    // here. The index is now capped so the harmonics that matter fit.
+    const key: Key = { tonic: 'C', scale: [0, 4, 7] };
+    const options = { tone: 3, intensity: 1 };
+    const { s } = render('stab', options, key, 8000);
+    expect(aliases(s, 8000, reference('stab', options, key, 8000, 32000), 32000)).toEqual([]);
   });
   it('arpup at note 29 plays five different notes, rising', () => {
     for (const sr of [48000, 8000]) {
-      const { kept } = render('arpup', { note: 29 }, 'C major', sr);
-      const notes = kept.got.filter((f, i) => i === 0 || f !== kept.got[i - 1]); // the string asks twice per note
+      const { got: notes } = render('arpup', { note: 29 }, 'C major', sr);
       expect(notes.length, `${sr}: ${notes.join(' ')}`).toBe(5);
       expect(notes.every((f, i) => i === 0 || f > notes[i - 1]), `${sr}: ${notes.join(' ')}`).toBe(true);
     }
@@ -263,8 +264,8 @@ describe('reported cases', () => {
     // through the glide instead, in 8 ms Hann windows, against the tone itself.
     const sr = 22050;
     for (const name of ['lift', 'settle']) {
-      const { s, kept } = render(name, { note: 29 }, 'C major', sr);
-      const [low, high] = [Math.min(...kept.got), Math.max(...kept.got)];
+      const { s, got } = render(name, { note: 29 }, 'C major', sr);
+      const [low, high] = [got[0], 2 * got[0]]; // the glide's low end is placed; it glides an octave
       const w = Math.round(0.008 * sr);
       let worst = 0;
       for (let at = 0; at + w <= s.length; at += w / 2) {
@@ -280,8 +281,8 @@ describe('reported cases', () => {
     }
   });
   it('marimba at note -21 in a one-note C key plays its folded note, 32.7 Hz', () => {
-    const { s, kept } = render('marimba', { note: -21 }, { tonic: 'C', scale: [0] }, 8000);
-    expect(kept.got[0]).toBeCloseTo(32.703, 2);
+    const { s, got } = render('marimba', { note: -21 }, { tonic: 'C', scale: [0] }, 8000);
+    expect(got[0]).toBeCloseTo(32.703, 2);
     expect(peak(s)).toBeGreaterThan(0.001);
   });
 });

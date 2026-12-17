@@ -93,44 +93,16 @@ function epiano(f: number, i: number, tone: number, ring: number, sr: number): F
   const out = new Float32Array(Math.round(Math.min(1.9, 0.6 * ring) * sr));
   if (f >= 0.45 * sr) return out;
   const w = (2 * Math.PI * f) / sr;
-  const depth = 1.6 * tone * (0.4 + i);
-  const index = (n: number) => depth * Math.exp(-n / sr / 0.05);
-  const envelope = (n: number) => Math.exp(-n / sr / (0.16 * ring)) * Math.min(1, n / (0.002 * sr));
-  // With the modulator at the note's own frequency, FM is exactly a sum of the note's harmonics,
-  // sin(p + I sin p) = sum over h >= 1 of (J[h-1](I) + (-1)^h J[h+1](I)) sin(h p), with no end to them: above
-  // Nyquist they fold back as wrong notes. Where every harmonic the rate cannot hold is negligible (all the designed
-  // notes), the FM is computed directly, as approved; otherwise the sum is computed up to the last harmonic under
-  // 0.45 of the rate and the rest left out.
-  const top = Math.floor((0.45 * sr) / f);
-  if (bessel(top, depth) < 1e-6) {
-    for (let n = 0; n < out.length; n++) out[n] = Math.sin(w * n + index(n) * Math.sin(w * n)) * envelope(n);
-    return out;
-  }
-  // The weights change with the index, which falls smoothly (50 ms), so they are computed every 0.25 ms and
-  // interpolated between.
-  const step = Math.max(1, Math.round(sr / 4000));
-  const weights = (I: number) => Array.from({ length: top }, (_, j) => bessel(j, I) + (j % 2 ? -1 : 1) * bessel(j + 2, I));
-  let [from, to] = [weights(index(0)), weights(index(step))];
+  // FM spreads the note into harmonics: at index I those past about I + 4 are under -40 dB. The index is held so
+  // that many fit under 0.45 of the rate, so nothing folds back (at a high note and a low rate it falls to 0, a plain
+  // sine). The designed notes have room to spare and are untouched.
+  const depth = Math.min(1.6 * tone * (0.4 + i), Math.max(0, (0.45 * sr) / f - 4));
   for (let n = 0; n < out.length; n++) {
-    if (n % step === 0 && n) [from, to] = [to, weights(index(n + step))];
-    const u = (n % step) / step;
-    let x = 0;
-    for (let h = 1; h <= top; h++) x += (from[h - 1] + u * (to[h - 1] - from[h - 1])) * Math.sin(h * w * n);
-    out[n] = x * envelope(n);
+    const t = n / sr;
+    const index = depth * Math.exp(-t / 0.05);
+    out[n] = Math.sin(w * n + index * Math.sin(w * n)) * Math.exp(-t / (0.16 * ring)) * Math.min(1, n / (0.002 * sr));
   }
   return out;
-}
-
-/** The Bessel function of the first kind J[n](x), n >= 0, by its power series (x here is at most about 9). */
-function bessel(n: number, x: number): number {
-  let term = 1;
-  for (let m = 1; m <= n && term > 0; m++) term *= x / 2 / m; // (x/2)^n / n!, a factor at a time: never overflows
-  let sum = term;
-  for (let m = 1; m < 40 && Math.abs(term) > 1e-17; m++) {
-    term *= -(x * x) / 4 / (m * (m + n));
-    sum += term;
-  }
-  return sum;
 }
 
 // The steps' intensities are relative to each phrase's own (`intensity` in the options below, 0.5 unless set).
