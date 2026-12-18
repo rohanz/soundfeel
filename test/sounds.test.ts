@@ -45,13 +45,14 @@ const approved: [string, () => Float32Array, number[]][] = [
   ['rocker', () => renderSound('rocker', {}, { seed: 5 }), [1885, 29.121202, 303.089913]],
   ['tine', () => render(recipes.tine, { ...DEFAULT_FEEL, intensity: 0.58 }, 5, SR), [19269, 202.995491, -36.241262]],
   ['tinkle', () => renderSound('tinkle', {}, { seed: 5 }), [24000, 126.585206, 72.764604]],
-  ['fold', () => renderFold(C_ADD9, 0.24, 0.105, SR), [11520, 216.139558, 30.048888]],
+  // The fold changed in 0.3.0 (the pluck at its start taken out, by the owner's decision): refingerprinted.
+  ['fold', () => renderFold(C_ADD9, 0.24, 0.105, SR), [11520, 208.369504, 1.240208]],
   ['bloom', () => renderBloom(C_ADD9, 0.3, 0.095, SR), [14400, 165.008818, 18.172861]],
   ['lift', () => renderGlide(261.63, 523.25, 0.32, 0.082, SR), [15360, 356.533049, 180.808217]],
   ['settle', () => renderGlide(523.25, 261.63, 0.32, 0.082, SR), [15360, 355.081182, 109.653145]],
   // The same five through the public path, so a change to their defaults in sounds.ts shows too.
   ['tine (as played)', () => renderSound('tine', {}, { seed: 5 }), [19269, 203.003825, -36.95728]],
-  ['fold (as played)', () => renderSound('fold', {}, { seed: 5 }), [11520, 216.090784, 30.040017]],
+  ['fold (as played)', () => renderSound('fold', {}, { seed: 5 }), [11520, 208.302422, 1.238815]],
   ['bloom (as played)', () => renderSound('bloom', {}, { seed: 5 }), [14400, 165.031604, 18.175288]],
   ['lift (as played)', () => renderSound('lift', {}, { seed: 5 }), [15360, 356.504661, 180.149589]],
   ['settle (as played)', () => renderSound('settle', {}, { seed: 5 }), [15360, 355.073594, 109.379047]],
@@ -216,24 +217,28 @@ describe('tuned sounds are in tune', () => {
 });
 
 describe('swells', () => {
-  it('the fold sounds at once (it plays on a press) and still swells to its end', () => {
+  it('the fold starts quiet and swells to its end: a press needs a struck sound with it', () => {
     for (const degree of [1, 4, 5, 6]) {
       const fold = renderSound('fold', { note: degree });
-      // Within 5 ms it is already clearly audible: a fifth of its loudest.
-      expect(peak(fold.slice(0, SR * 0.005))).toBeGreaterThan(peak(fold) * 0.2);
-      // And it is still the reverse: loudest at the end, where it lands.
+      // Under a tenth of its loudest in the first 5 ms (it had a pluck there until 0.3.0, about a quarter).
+      expect(peak(fold.slice(0, SR * 0.005))).toBeLessThan(peak(fold) * 0.1);
+      // The reverse: loudest at the end, where it lands.
       expect(peak(fold.slice(fold.length * 0.8))).toBeGreaterThan(peak(fold.slice(0, fold.length * 0.5)));
     }
   });
 
-  it('without the pluck the reversed chord starts quiet: the pluck is what makes it sound at once', () => {
-    const stage = (s: 'struck' | 'reversed' | 'full') => renderFold(C_ADD9, 0.24, 0.105, SR, s);
+  it('the fold is the struck chord reversed, and bloom with off is the same fold', () => {
+    const struck = renderFold(C_ADD9, 0.24, 0.105, SR, 'struck');
+    const fold = renderFold(C_ADD9, 0.24, 0.105, SR);
     const head = (s: Float32Array) => peak(s.slice(0, s.length * 0.25));
     const tail = (s: Float32Array) => peak(s.slice(s.length * 0.75));
-    expect(head(stage('struck'))).toBeGreaterThan(tail(stage('struck')) * 2);
-    expect(tail(stage('reversed'))).toBeGreaterThan(head(stage('reversed')) * 2);
-    const first5ms = (s: Float32Array) => peak(s.slice(0, SR * 0.005)) / peak(s);
-    expect(first5ms(stage('reversed'))).toBeLessThan(first5ms(stage('full')));
+    expect(head(struck)).toBeGreaterThan(tail(struck) * 2);
+    expect(tail(fold)).toBeGreaterThan(head(fold) * 2);
+    // bloom's off is the fold, softer by the off level (0.65).
+    const a = renderSound('fold', { note: 4 });
+    const b = renderSound('bloom', { note: 4, off: true });
+    expect(b.length).toBe(a.length);
+    for (let i = 0; i < a.length; i += 97) expect(b[i]).toBeCloseTo(a[i] * 0.65, 6);
   });
 
   it('an explicit chord overrides the key', () => {

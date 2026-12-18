@@ -2,7 +2,7 @@
 
 > Synthesised interface sounds for websites: physically modelled clicks and switches, and chimes, swells and pads
 > tuned to one key: 23 core sounds, and 140 more in an optional extended catalogue (163 built-in sounds, 10
-> materials). No audio files, no runtime dependencies, ESM with types, the core about 15 KB gzipped. One init() call
+> materials). No audio files, no runtime dependencies, ESM with types, the core about 16 KB gzipped. One init() call
 > sounds ordinary links, buttons and controls by what they are (automatic mode); attributes override or silence it;
 > also playable from code. Handles the browser rules (audio only after a gesture, an on/off switch that is
 > remembered, quiet in background tabs, no clipping) with quiet defaults.
@@ -79,7 +79,7 @@ wrong shape and clamps its numbers (see Recipes).
 
 `init()` alone gives a site sound, decided from what each element is: its element type, `role` and ARIA state,
 never its class names. It is sparse on purpose: one hover sound, and only where hovering means choosing where to
-go; one sound per action; nothing for continuous movement. It works on elements added later and across
+go; one sound per action (a fold on a press is the one pair: it comes with a click); nothing for continuous movement. It works on elements added later and across
 client-side page swaps, and each event costs a few `closest()` checks on the one element involved, whatever the
 size of the page. `init({ auto: false })` turns it off and leaves only the attributes below.
 
@@ -97,7 +97,7 @@ size of the page. `init({ auto: false })` turns it off and leaves only the attri
 | `<input type=radio>`, `<select>` | `tap` |
 | `<input type=range>` with 20 steps or fewer ((max - min) / step <= 20) | `tick` at each step; finer sliders are silent |
 | `<details>` opening and closing | `lift`, rising open and falling closed |
-| `<dialog>` opening and closing (including one added already open, and one removed while open); a `role=dialog`/`role=alertdialog` added to the page shown (not one added hidden by `display`, `visibility`, `opacity: 0`, `aria-hidden` or `inert`, such as a lightbox that is always in the page), and removed again | `bloom` opening, `fold` closing; one added to or removed from inside `data-sound-off` is silent; one opened or closed in place is judged by where it is at that moment; its own `data-sound-change` always wins |
+| `<dialog>` opening and closing (including one added already open, and one removed while open); a `role=dialog`/`role=alertdialog` added to the page shown (not one added hidden by `display`, `visibility`, `opacity: 0`, `aria-hidden` or `inert`, such as a lightbox that is always in the page), and removed again | `bloom` opening, `fold` closing (a button press that closes it also plays its `click` with the fold, which starts quiet); one added to or removed from inside `data-sound-off` is silent; one opened or closed in place is judged by where it is at that moment; its own `data-sound-change` always wins |
 | a submit the browser refuses because a field is invalid | `error` (instead of the click) |
 | text appearing in a `role=alert` or `aria-live=assertive` region shown on the page (see "What counts as shown" below; not one visually hidden for screen readers alone, as a client-side router's route announcer is) | `error` |
 | a `draggable=true` element picked up; something dropped on a drop target | `pickup`; `knock` |
@@ -112,6 +112,7 @@ One sound per action is done by timing, not by tracking actions, and these are i
 | rule | what it does |
 | --- | --- |
 | the automatic click waits 10 ms | it plays only if no sound at all was asked for (by anything: a state change, a dialog, your handler's `play()`, even one that turned out silent) since the press. So `play('copy')` in the click handler replaces the click; `play()` after an `await` usually comes later and does not |
+| except the fold (`fold`, or `bloom` with `off`) | it starts quiet, so it does not replace the click: a press that closes a dialog, or whose handler plays only `play('fold')` (on a button with a state too, when its state change made no sound), gets the click with the fold. An element whose own `data-sound-press` is a fold gets the click too. Any other sound asked for since the press (your handler's `play('tap')`, to pair the fold yourself) still replaces it. The click and the fold are two sounds, so neither is a repeat of the other |
 | automatic answers under 60 ms apart | are one action (a menu button expanding as its menu appears): only the first plays. A state change later than that plays after the click |
 | the same sound at the same note (or chord) under 14 ms after itself (the note as played: rounded to a degree, 1 when not given; an explicit chord instead of the note) | is dropped; faster repeats than about 90 ms apart are turned down (to 0.4 at the fastest), so a quick run keeps a steady loudness. The same sound at different notes is not a repeat: a chord played as three `play('tine', { note })` calls sounds as three notes |
 | one press that changes several states (a group of switches, one turning on and another off) | the element pressed sounds; the others are the same action |
@@ -342,8 +343,10 @@ Chimes (tuned single notes in a shared reverb; options: intensity, note, level, 
   attention but not alarm: a message, a reminder. Not for frequent events.
 
 Swells (the same every time; options: note, chord (fold, bloom), level, off):
-- `fold`: a chord played in reverse, swelling into its root, with a soft pluck at the start so a press is
-  answered at once; 240 ms, 0.105. Use: going to a section; give each section its own chord degree.
+- `fold`: a chord played in reverse, swelling into its root; 240 ms, 0.105. It starts quiet, so on a press pair it
+  with a struck sound played at the same moment: `play('tap'); play('fold', { note: 4 })`. Automatic mode and
+  `data-sound-press="fold"` add the `click` for you. Use: going to a section; give each section its own chord
+  degree. (Until 0.3.0 it had a soft pluck at the start instead.)
 - `bloom`: the same chord struck low to high in a quick run and left to ring; 300 ms, 0.095. Use: opening
   something: an article, a detail view, a dialog. Its off version is the fold, for closing it.
 - `lift`: one soft tone sliding up an octave; 320 ms, 0.08. Use: forward or up: next item, expand, send.
@@ -512,8 +515,10 @@ whole site, `init({ tuning: { knock: { ring: 0.7 } } })`.
 - One hover sound for the whole site (`detent`). For small links use `data-sound-pitch="1.3"`, not another sound.
 - Don't mark a container and the interactive things inside it with the same kind of attribute. In a card with a
   title link and small tag links, mark the title link only.
-- One sound per action, with one deliberate exception: on client-side navigation, a nav link's hover click (you
-  arrive) and its fold (you go) are two moments, not two sounds for one. A link to the page you are already on
+- One sound per action, with two deliberate exceptions. On client-side navigation, a nav link's hover click (you
+  arrive) and its fold (you go) are two moments, not two sounds for one. And a fold on a press is always paired
+  with a struck sound at the same moment, because it starts quiet: the library adds the `click` to an automatic
+  button or a `data-sound-press="fold"`; in your own handler play both (`play('tap'); play('fold')`). A link to the page you are already on
   still plays its fold, a quiet chord with nothing moving; leave the press attribute off the current page's link
   if the framework lets you tell which it is.
   Don't put both data-sound-press and data-sound-change on the same control. No hover sound on buttons.
@@ -618,7 +623,8 @@ function Switch() {
 }
 ```
 
-With client-side routing the fold plays through the page change. In Next.js, put the effect in a client component
+With client-side routing the fold plays through the page change, with the click the library plays beside it on
+the press. In Next.js, put the effect in a client component
 in the root layout (`'use client'`); importing on the server is safe.
 
 ## Example: Astro

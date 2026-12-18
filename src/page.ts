@@ -22,7 +22,7 @@ import { createEngine, type Engine, type PadVoice } from './engine';
 import { checkMaterial, type Material, type MaterialName } from './materials';
 import { chordIn, noteHz, parseKey, type Key, type Scale } from './music';
 import { checkChord, checkOptions, finite, OPTION_RANGES } from './limits';
-import { lookup, PAD_LOW, sounds, type AnySound, type PlayOptions, type SoundName } from './sounds';
+import { isFold, lookup, PAD_LOW, sounds, type AnySound, type PlayOptions, type SoundName } from './sounds';
 import { rapidGain } from './strike';
 
 export type InitOptions = {
@@ -88,7 +88,10 @@ type State = {
   tuning: Map<string, PlayOptions>; // a Map, so a sound name like "__proto__" or "constructor" is only a name
   material: MaterialName;
   answeredAt: number; // when an automatic state, open/close or outcome sound last played (for ONE_ANSWER_MS)
-  playedAt: number; // when play() was last asked for any sound (for the automatic click, see the click handler)
+  // When play() was last asked for any sound but a fold, and for a fold (for the click on a press, see the click
+  // handler).
+  struckAt: number;
+  foldedAt: number;
   opened: WeakSet<Element>; // dialogs that bloomed as they were added, so they fold as they go
   ctx?: AudioContext;
   engine?: Engine;
@@ -233,10 +236,15 @@ function modifiers(el: Element): PlayOptions {
   return Object.fromEntries(ATTRIBUTE_OPTIONS.map((o) => [o, number(o)]));
 }
 
-function playFrom(el: Element, kind: keyof typeof DEFAULTS, off = false) {
-  // Empty means the default for this kind; so does "true", which is what JSX writes for a bare attribute.
+// The sound an element's own data-sound-<kind> names. Empty means the default for this kind; so does "true", which is
+// what JSX writes for a bare attribute.
+function named(el: Element, kind: keyof typeof DEFAULTS): string {
   const value = el.getAttribute(`data-sound-${kind}`)?.trim();
-  const name = !value || value === 'true' ? DEFAULTS[kind] : value;
+  return !value || value === 'true' ? DEFAULTS[kind] : value;
+}
+
+function playFrom(el: Element, kind: keyof typeof DEFAULTS, off = false) {
+  const name = named(el, kind);
   playAs(name, { ...modifiers(el), off }, el);
 }
 
@@ -545,7 +553,8 @@ export function init(options: Omit<InitOptions, 'material'> & { material?: Mater
     tuning: checkTuning(options.tuning ?? {}),
     material: checkMaterial(options.material ?? 'plastic'),
     answeredAt: -1e9,
-    playedAt: -1e9,
+    struckAt: -1e9,
+    foldedAt: -1e9,
     opened: new WeakSet(),
     listeners: new AbortController(),
     unlock: new AbortController(),
@@ -662,42 +671,11 @@ export function init(options: Omit<InitOptions, 'material'> & { material?: Mater
     },
     { signal },
   );
-  root.addEventListener(
-    'click',
-    (e) => {
-      if (!(e.target instanceof Element)) return;
-      const toggle = near(e.target, '[data-sound-toggle]');
-      if (toggle) {
-        // Sound is on but has not started yet (browsers wait for a first press, and this is it): start it and
-        // leave it on. Otherwise pressing a silent "sound on" switch would turn it off.
-        if (st.enabled && st.ctx?.state !== 'running') unlock();
-        else setEnabled(!st.enabled);
-        return;
-      }
-      // The closest data-sound-press wins, even around an element automatic mode would click for: a wrapper that
-      // says what its contents play is obeyed.
-      const explicit = near(e.target, '[data-sound-press]');
-      const el = explicit ?? (st.auto ? near(e.target, PRESS) : null);
-      if (!el) return;
-      if (explicit) playFrom(el, 'press');
-      else if (pressClicks(el) && isAuto(st, el, DEFAULTS.press)) {
-        // Wait a moment before clicking: if this press opens a dialog, changes a state, fails validation, or the
-        // page's own handler plays a sound (play('copy') in an onclick), that sound is the answer instead (one sound
-        // per action). Some of those come before this handler runs (the observer runs between the page's
-        // listeners and ours), some after (a form's default action), so the test is against the event's own time,
-        // which is before both.
-        // 10 ms, not 0: WebKit closes a <dialog> from a method=dialog form in a task after the click, and that
-        // task can come after a 0 ms timer. 10 ms is far below what anyone hears as a delay.
-        const pressed = e.timeStamp;
-        setTimeout(() => {
-          if (s !== st) return;
-          if (st.playedAt < pressed) playAs(DEFAULTS.press, modifiers(el), el);
-          else trace(st, DEFAULTS.press, el, 'replaced by the sound this press caused');
-        }, PRESS_WAIT_MS);
-      }
-    },
-    { signal },
-  );
+  // A press is decided as its click starts (capture, at the root), while the pressed element is still where it was
+  // pressed, and acted on as the click bubbles back (so a page that stops the click still silences it, as before).
+  // See `decide` and `act` below.
+  root.addEventListener('click', (e) => presses.set(e, decide(st, e)), { capture: true, signal });
+  root.addEventListener('click', (e) => act(e), { signal });
   root.addEventListener(
     'change',
     (e) => {
@@ -735,6 +713,76 @@ export function init(options: Omit<InitOptions, 'material'> & { material?: Mater
   reflect();
 }
 
+// ---- presses ----
+// A click is decided at capture and played at bubble. Decided at capture because by bubble the page's handler may
+// have changed the element: a close button that removed itself with its dialog, a nav link marked current that lost
+// its data-sound-press. Read then, and only then: the target (for a press inside a shadow root, its host, as in
+// 0.2.0), the switch, data-sound-press and the sound it names, the press element, its state attributes
+// (pressClicks), its own attributes, data-sound-off and disabling (isAuto), and its data-sound-* options. Read later
+// on purpose: the live instance and its settings (at bubble), and what was played since the press (in the timer).
+// The decision is data kept with its own event, in one map for the module, not per instance: a click dispatched
+// inside another's handler (a hidden file input's .click()) has its own entry, a stopped click holds nothing, and a
+// handler that calls init() again (or destroy() then init()) has its press played by the new instance, as 0.2.0's
+// bubble listener did. After destroy() alone no listener is left, so nothing plays.
+type Press = { toggle: true } | { toggle?: false; el: Element; name: string | false; options: PlayOptions; clicks: boolean; pressed: number };
+// null: decided at capture that the press plays nothing (kept, so the bubble step does not decide again).
+const presses = new WeakMap<Event, Press | null>();
+
+function decide(st: State, e: Event): Press | null {
+  if (!(e.target instanceof Element)) return null;
+  if (near(e.target, '[data-sound-toggle]')) return { toggle: true };
+  // The closest data-sound-press wins, even around an element automatic mode would click for: a wrapper that
+  // says what its contents play is obeyed.
+  const explicit = near(e.target, '[data-sound-press]');
+  const el = explicit ?? (st.auto ? near(e.target, PRESS) : null);
+  if (!el) return null;
+  // A button with a state of its own sounds through its state change, so it does not click (pressClicks).
+  const clicks = !explicit && pressClicks(el);
+  if (!explicit && !isAuto(st, el, clicks ? DEFAULTS.press : undefined)) return null;
+  return { el, name: explicit ? named(el, 'press') : false, options: modifiers(el), clicks, pressed: e.timeStamp };
+}
+
+function act(e: Event) {
+  const st = s;
+  if (!st) return;
+  // A press no capture listener saw (the handler called init() for the first time, or widened the root to reach
+  // it) is decided now, as it bubbles, as 0.2.0 decided every press.
+  const p = presses.has(e) ? presses.get(e) : decide(st, e);
+  presses.delete(e);
+  if (!p) return;
+  if (p.toggle) {
+    // Sound is on but has not started yet (browsers wait for a first press, and this is it): start it and leave it
+    // on. Otherwise pressing a silent "sound on" switch would turn it off.
+    if (st.enabled && st.ctx?.state !== 'running') unlock();
+    else setEnabled(!st.enabled);
+    return;
+  }
+  const { el, name, options, clicks, pressed } = p;
+  if (!name && !st.auto) return; // automatic mode turned off by an init() in the handler
+  // An element's own press sound is its on version (off: false, so a site's tuning cannot turn it into its off).
+  if (name) playAs(name, { ...options, off: false }, el);
+  // The click waits a moment: if this press opens a dialog, changes a state, fails validation, or the page's own
+  // handler plays a sound (play('copy') in an onclick), that sound is the answer instead (one sound per action).
+  // Some of those come before the click reaches the root (the observer runs between the page's listeners and ours),
+  // some after (a form's default action), so the test is against the event's own time, which is before both. 10 ms,
+  // not 0: WebKit closes a <dialog> from a method=dialog form in a task after the click, and that task can come after
+  // a 0 ms timer. 10 ms is far below what anyone hears as a delay.
+  // Except the fold (fold, or bloom's off): it starts quiet and is meant to be paired with a struck sound on the same
+  // press, so it does not count as the answer. When only folds were asked for since the press, the click plays with
+  // them: on a button (a dialog it closed, or its handler's play('fold')), a button with a state whose state change
+  // made no sound of its own, and an element whose own data-sound-press is a fold. The click is another sound than
+  // the fold, so not a repeat of it, and it does not set answeredAt.
+  setTimeout(() => {
+    if (s !== st) return;
+    const answered = st.struckAt >= pressed;
+    const paired = st.foldedAt >= pressed;
+    // A click played as a fold's pair is not another press's answer (`pair`), so two presses close together each
+    // keep theirs.
+    if (!answered && (clicks || paired)) playAs(DEFAULTS.press, options, el, paired);
+    else if (clicks) trace(st, DEFAULTS.press, el, 'replaced by the sound this press caused');
+  }, PRESS_WAIT_MS);
+}
+
 /**
  * Plays one sound. Silent, without error, when sound is off, before the
  * visitor's first press or key, while they are away, or when `allow` says no.
@@ -744,8 +792,9 @@ export function play(name: SoundName | (string & {}), options: PlayOptions = {})
   playAs(name, options);
 }
 
-// play(), with the element that asked for the sound when it was the library's own wiring (for the debug log).
-function playAs(name: string, options: PlayOptions, from?: Element): void {
+// play(), with the element that asked for the sound when it was the library's own wiring (for the debug log). `pair`:
+// the click the library adds to a fold on a press, which does not count as answering any press (see the click handler).
+function playAs(name: string, options: PlayOptions, from?: Element, pair = false): void {
   if (typeof window === 'undefined') return;
   if (!s) init();
   const st = s!;
@@ -758,13 +807,14 @@ function playAs(name: string, options: PlayOptions, from?: Element): void {
     }
     return;
   }
-  st.playedAt = performance.now();
-  if (!st.enabled) return trace(st, name, from, 'sound is off');
-  if (away(st)) return trace(st, name, from, 'the visitor is away (tab hidden, or window unfocused and idle)');
-  if (!st.allow()) return trace(st, name, from, 'allow() returned false');
   // The site's tuning for this sound, under whatever the call gives (an attribute that is absent gives undefined).
   const o: PlayOptions = { ...st.tuning.get(name) };
   for (const [k, v] of Object.entries(options)) if (v !== undefined) (o as Record<string, unknown>)[k] = v;
+  if (isFold(def, o.off)) st.foldedAt = performance.now();
+  else if (!pair) st.struckAt = performance.now();
+  if (!st.enabled) return trace(st, name, from, 'sound is off');
+  if (away(st)) return trace(st, name, from, 'the visitor is away (tab hidden, or window unfocused and idle)');
+  if (!st.allow()) return trace(st, name, from, 'allow() returned false');
   if (!st.engine) unlock(); // play() called from your own click handler before our listeners saw a gesture
   const waiting = 'audio has not started (it starts at the first press or key)';
   if (!st.engine || !st.ctx) return trace(st, name, from, waiting);

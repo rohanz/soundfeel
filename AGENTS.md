@@ -91,7 +91,9 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   mechanical sound plus `error` in each material; if a fingerprint test fails, the sound changed. Only update a
   fingerprint after the owner has listened. This covers `strike.ts`, `tones.ts`, `materials.ts` (`PHYSICS`) as well
   as the recipe numbers. A future new sound is placed by `npm run measure` first, then listened to, then
-  fingerprinted.
+  fingerprinted. One deliberate change since: in 0.3.0 the owner had the pluck taken out of the fold's start (the
+  fold is now the reversed chord alone, and is paired with a struck sound on a press); only the fold's two
+  fingerprints changed, and `test/core-0.1.0.test.ts` leaves the fold out.
 - **The core is the library; the catalogue is optional and separate.** The 23 core sounds are the default import,
   the only set automatic mode uses, and what every doc shows first. Nothing in `src/more` may change a core sound
   (`test/more.test.ts` renders every core sound before and after importing it) or the simple path in the docs; the
@@ -151,9 +153,9 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   another (an octave up) must be derived from the unplaced note (`k.unfolded`) and then placed, or the move would
   apply twice. A voice that needs more samples a period places its note with a lower `share` (the plucked string,
   0.2; a glide's low end, 0.19, so the octave it reaches fits). At notes the rate can play nothing moves:
-  `test/core-0.1.0.test.ts` holds the core byte for byte to 0.1.0's own renders there, over 3,450 cases (every core
-  sound at 8 to 96 kHz, three keys, the default and five notes, three seeds at two of them; 3,357 compared, the
-  rest moved). Its data, hashes of 0.1.0's samples, comes from `scripts/core-0.1.0.ts` run against 0.1.0 itself.
+  `test/core-0.1.0.test.ts` holds the core byte for byte to 0.1.0's own renders there, over 3,300 cases (every core
+  sound but the fold, changed in 0.3.0, at 8 to 96 kHz, three keys, the default and five notes, three seeds at two
+  of them; 3,207 compared, the rest moved). Its data, hashes of 0.1.0's samples, comes from `scripts/core-0.1.0.ts` run against 0.1.0 itself.
 - **Nothing is made at or above 0.45 of the rate** (`NYQUIST`, `fits`): each renderer leaves such a partial out
   rather than let it fold back (breath's fifth, rise's and fall's octaves, harp's harmonics, the horn's, the system
   voice's glide start, the glide's fifth in `renderGlide`, a struck mode or one gliding down from past it in
@@ -202,8 +204,38 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   on buttons and press on links are silent on purpose (reasons in `src/auto.ts`). Every rule has a case in
   `e2e/auto.spec.ts`, which tells sounds apart by buffer length and shape: if you change a recipe's length, check
   `nameOf` there.
-- **One sound per action** is enforced in `page.ts`: the automatic click on a button waits 10 ms (WebKit closes a
-  form dialog a task after the click) and is skipped if anything was played since the press (`playedAt` against the event's own `timeStamp`); automatic answers within
+- **One sound per action, except the fold on a press**, is enforced in `page.ts`: the automatic click on a button
+  waits 10 ms (WebKit closes a form dialog a task after the click) and is skipped if any sound but a fold was asked
+  for since the press (`struckAt` against the event's own `timeStamp`). The exception, since 0.3.0: the fold
+  (`fold`, or `bloom` with `off`: `isFold` in sounds.ts) starts quiet, so it never replaces the click. When only
+  folds were asked for since the press (`foldedAt`), the click plays with them on any press element that may sound:
+  an automatic button (a dialog it closed, its handler's `play('fold')`), an automatic button with a state whose
+  state change made no sound of its own (a menu button whose `role=dialog` menu is removed: the fold plays and the
+  `lift` falls under the 60 ms rule, so fold and click), and an element whose own `data-sound-press` is a fold.
+  Presses answered by a bloom, a state change's own sound, a glide, or any other sound keep one sound. The press
+  is decided in a capture-phase click listener at the root, with `closest()` on the target that listener sees (a
+  shadow host, as in 0.2.0), while the pressed element is still attached, and acted on in the bubble-phase
+  listener; so a close button that removes itself (and its modal) in its handler still clicks, judged where it
+  was. Everything about the element is read at capture, and only then: the switch, `data-sound-press` and the
+  sound it names, the press element, its state attributes (`pressClicks`), its own attributes, `data-sound-off`
+  and disabling (`isAuto`), and its `data-sound-*` options; a handler that removes or changes them (a nav link
+  marked current losing `data-sound-press`) changes nothing (a deliberate difference from 0.2.0, which reread
+  them). Read later on purpose: whether sound is on and started (the switch, at bubble) and what was played since
+  the press (`struckAt`, `foldedAt`, in the timer), and the live instance and its settings (at bubble). The
+  decision (`decide`, `act`, `presses` in page.ts) is data in one module-level `WeakMap` keyed by the event, never
+  a single slot and never a closure bound to an instance: a click dispatched inside another's handler (a hidden
+  file input's `.click()`) has its own, a stopped click holds nothing, and a handler that calls `init()` again (or
+  `destroy()` then `init()`) has its press played by the new instance at bubble, as in 0.2.0; after `destroy()`
+  alone nothing plays. A press no capture listener saw (a first `init()` in the handler, or one widening `root` to
+  reach it) has no entry, and `act()` decides it at bubble, as 0.2.0 did; a press decided at capture to play
+  nothing is kept as `null` and not decided again, so a handler's `init()` turning automatic mode on does not make
+  it click (0.2.0 did: the one accepted difference). An element's own `data-sound-press` plays with `off: false`, as 0.2.0's `playFrom` did, so a
+  site's tuning cannot turn it into its off version. The click
+  played as a fold's pair does not set `struckAt` (`pair` in `playAs`), so it never answers another press. Known
+  limit: `struckAt`/`foldedAt` are page-wide times, not per press, so two presses under 10 ms apart (only scripted
+  clicks do that) can see each other's sounds: a button with a state whose own press made no sound clicks if
+  another press's fold played in that window. Do not find the element along `composedPath()`: tried in 0.3.0's first draft, it bypassed the shadow host's
+  silence, disabling, own attributes and the sound switch's gesture rule. Automatic answers within
   60 ms of each other are one (`answeredAt`). State changes in one observer batch are answered with the element the
   visitor last pressed (`pressed`, let go after 1 s by a timer, or when removed) first, so a group of switches
   sounds the one pressed. No element is kept after it leaves the page: `over`, `pending` and `pressed` are cleared
@@ -273,7 +305,7 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   and `hasOwnProperty` to every entry point that takes a name; extend it when adding one.
 - **Remembered state in `page.ts`, and when it goes**: `over` when the pointer leaves the root or window and when
   its element is removed; `opened` when the dialog is removed (used up, so a reused element is judged afresh);
-  `warned` is capped at 32 names; `last` holds one time per sound that exists; `answeredAt`/`playedAt` are times;
+  `warned` is capped at 32 names; `last` holds one time per sound that exists; `answeredAt`/`struckAt`/`foldedAt` are times;
   the idle timer and everything else go with `destroy()` (the press timer checks `s === st`). Engine voices and
   timers are cleared in `engine.close()`. Any new remembered state needs the same: when is it cleared?
 - **Arrays from callers are checked slot by slot, holes included**: bound the length, then copy with `slots()` in
@@ -367,7 +399,7 @@ made under the old name and still say `detent` there; they are not part of the p
   Safari, iOS and Android touch gestures have not been tried.
   WebKit can reopen a context after `close()` if a `resume()` was pending; `engine.close()` closes it again
   (the destroy test waits for every context to read closed).
-- Size: about 15.4 KB gzipped for the core (unchanged by review round 7; 15.2 KB before review round 6; 14.9 KB before round 5; 14.7 KB before round 4; 13.3 KB before review round 3's folding and automatic-mode fixes; 12.8 KB before the catalogue round; 8.3 KB before automatic mode,
+- Size: about 15.5 KB gzipped for the core (stated as 16 KB in README.md and llms.txt, which `scripts/size.mjs` checks; 15.4 KB before 0.3.0's paired fold, unchanged by review round 7; 15.2 KB before review round 6; 14.9 KB before round 5; 14.7 KB before round 4; 13.3 KB before review round 3's folding and automatic-mode fixes; 12.8 KB before the catalogue round; 8.3 KB before automatic mode,
   materials and the six new sounds; 11 KB before the boundary checks and debug log). The whole catalogue adds
   26.5 KB minified and gzipped (`soundfeel.more.min.js`), only when imported; one family is 1 to 9 KB
   (`dist/more/<family>.js`; sequences is the largest because it carries the instruments it plays).

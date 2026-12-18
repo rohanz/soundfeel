@@ -5,6 +5,8 @@
 // cannot, 0.2.0 moves the notes by octaves into what it can (0.1.0 rendered silence, or aliases): those cases are
 // counted rather than compared. One more kind differs by design: lift and settle where the quiet fifth above the
 // glide's top is past 0.45 of the rate, which 0.1.0 rendered folded back as a wrong note and 0.2.0 leaves out.
+// And the fold is not compared at all: 0.3.0 took the pluck out of its start, by the owner's decision (its new
+// fingerprint is in test/sounds.test.ts).
 import { describe, expect, it, vi } from 'vitest';
 import { internals } from '../src/kit';
 import { keyNote, renderSound, sounds } from '../src/index';
@@ -34,7 +36,7 @@ describe('the core sounds are as in 0.1.0', () => {
   it('every case the rate can play renders byte for byte as 0.1.0 did', () => {
     let compared = 0;
     const moved: string[] = [];
-    for (const c of CASES(Object.keys(sounds))) {
+    for (const c of CASES(Object.keys(sounds).filter((n) => n !== 'fold'))) {
       rec.moved = false;
       const s = renderSound(c.name, c.options, c.context);
       if (rec.moved || fifthPastNyquist(c.name, c.note, c.context.key as string, c.context.sampleRate)) {
@@ -44,8 +46,9 @@ describe('the core sounds are as in 0.1.0', () => {
       compared++;
       expect(fingerprint(s), c.id).toBe((old as Record<string, string>)[c.id]);
     }
-    // Nearly all cases are compared (3,357 of 3,450): only the highest notes, at the lower rates, are moved.
-    expect(compared).toBeGreaterThan(3300);
+    // Nearly all cases are compared (3,207 of the 3,300 left without the fold): only the highest notes, at the
+    // lower rates, are moved.
+    expect(compared).toBeGreaterThan(3150);
     expect(moved.length).toBeLessThan(120);
   });
 });

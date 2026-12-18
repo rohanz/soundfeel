@@ -77,13 +77,13 @@ test('the first press unlocks audio, then hover and press sound', async ({ page 
   await page.click('#press');
   await settle(page);
   expect(await starts(page)).toBe(2);
-  await page.click('#fold');
+  await page.click('#fold'); // the fold and, as it starts quiet, the click with it (0.3.0)
   await settle(page);
-  expect(await starts(page)).toBe(3);
+  expect(await starts(page)).toBe(4);
   // data-sound-press="true" (JSX's bare attribute) plays the default press sound, not an unknown "true".
   await page.click('#jsx');
   await settle(page);
-  expect(await starts(page)).toBe(4);
+  expect(await starts(page)).toBe(5);
   expect(messages).toEqual([]);
 });
 

@@ -217,8 +217,9 @@ export const sounds = /* @__PURE__ */ (() => guardAll({
   // ---- Swells and glides: a chord or a tone that moves. ----
   fold: {
     family: 'swell',
-    about: 'fold: a chord played in reverse, swelling into its root, with a pluck so a press is answered at once',
-    use: 'going somewhere: navigating to a section (give each section its own chord degree)',
+    about: 'fold: a chord played in reverse, swelling into its root',
+    // It starts quiet: a press is answered by the struck sound played with it (see renderFold).
+    use: 'going somewhere: navigating to a section (give each section its own chord degree); on a press, pair it with a struck sound such as tap',
     level: 0.105,
     wet: 0,
     // off is the opposite move, the bloom: bloom and fold are a pair, opening out and closing in.
@@ -385,6 +386,12 @@ function ceiling(samples: Float32Array): Float32Array {
   if (top > CEILING) for (let i = 0; i < samples.length; i++) samples[i] *= CEILING / top;
   return samples;
 }
+
+/**
+ * Whether `def` played with `off` renders the fold (fold, or bloom's off). The fold starts quiet, so a press it
+ * answers still gets its struck sound (the automatic click in page.ts).
+ */
+export const isFold = (def: AnySound, off: unknown) => (def === sounds.fold ? !off : def === sounds.bloom && Boolean(off));
 
 /** The names of the built-in sounds. */
 export type SoundName = keyof typeof sounds;

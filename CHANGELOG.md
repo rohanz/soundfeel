@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.0
+
+Changed
+- `fold` (and `bloom` with `off`, which is the fold) no longer has the soft pluck at its start: it is the reversed
+  chord alone, swelling into its root. Its first 5 ms are about 16 dB quieter (20 ms, about 12 dB); its peak, its
+  length and everything from 120 ms on are unchanged at the default `seconds`. This is a change to how an approved
+  sound renders, made on purpose.
+- The fold is now meant to be paired with a struck sound on the same press. If your site played the fold alone on
+  a press and relied on the pluck to answer it at once, play a struck sound with it:
+  `play('tap'); play('fold', { note: 4 })`.
+- The library pairs it where a press is answered only by a fold (`fold`, or `bloom` with `off`): the pressed
+  element's `click` now plays with the fold (in 0.2.0 the fold replaced the click). That is a button press that
+  closes a dialog (a `<dialog>` closing, or a `role=dialog` removed), a button whose own click handler plays only
+  the fold (also a button with a state, such as `aria-pressed`, when its state did not change or changed without a
+  sound of its own), and an element whose `data-sound-press` is a fold. If anything else was played for the press
+  (your handler's `play('tap')`, a state change's `toggle`), there is no automatic click, as before.
+- A button that removes itself from the page as it is pressed (a modal's close button removing the modal) now
+  clicks; 0.2.0 could no longer find it when the click arrived. Everything a press plays (whether it may sound,
+  which sound, its `data-sound-*` options) is read as it is pressed, before the page's own handler runs: a link
+  whose handler removes its `data-sound-press` (marking it the current page) plays the sound it had, where 0.2.0
+  was silent or fell back to `click`. Elements inside a shadow root are judged by their host, as in 0.2.0. A
+  press that no listener saw begin (the handler calls `init()` for the first time, or widens its `root` to reach
+  the element) is decided as its click reaches the new listener, as in 0.2.0. One difference stays: a press the
+  running instance decided plays nothing (automatic mode off) still plays nothing if its handler calls `init()`
+  turning automatic mode on; 0.2.0 clicked.
+- Known limit: which sounds answered a press is judged by time, not tracked per press, so two presses under 10 ms
+  apart (scripted clicks) can be credited with each other's sounds.
+
 ## 0.2.0
 
 Added

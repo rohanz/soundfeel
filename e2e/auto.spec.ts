@@ -155,7 +155,7 @@ test('form controls: checkbox, radio and select sound; typing and fine sliders d
   expect(await heard(page)).toEqual([]);
 });
 
-test('disclosures and dialogs open and close with a swell, and the press that did it does not also click', async ({ page }) => {
+test('disclosures and dialogs open and close with a swell; a press that closes a dialog also clicks, as the fold starts quiet (0.3.0)', async ({ page }) => {
   await open(page);
   await page.click('#summary');
   expect(await heard(page)).toEqual(['lift']);
@@ -163,12 +163,338 @@ test('disclosures and dialogs open and close with a swell, and the press that di
   expect(await heard(page)).toEqual(['settle']);
   await page.click('#open-dialog');
   expect(await heard(page)).toEqual(['bloom']);
-  await page.click('#close-dialog');
-  expect(await heard(page)).toEqual(['fold']);
+  await page.click('#close-dialog'); // a <dialog> closed by its method=dialog form
+  expect(await heard(page)).toEqual(['fold', 'click']);
   await page.click('#open-modal'); // role=dialog, added and removed
   expect(await heard(page)).toEqual(['bloom']);
-  await page.click('#close-modal');
-  expect(await heard(page)).toEqual(['fold']);
+  await page.click('#close-modal'); // the button removes itself with the modal before the click reaches the root
+  expect(await heard(page)).toEqual(['fold', 'click']);
+  // The same inside data-sound-off: silent, though the removed button can no longer see the silence around it.
+  await page.evaluate(() => {
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.innerHTML = '<button id="quiet-close">close</button>';
+    modal.querySelector('button')!.onclick = () => modal.remove();
+    document.querySelector('[data-sound-off]')!.append(modal);
+  });
+  expect(await heard(page)).toEqual([]);
+  await page.click('#quiet-close');
+  expect(await heard(page)).toEqual([]);
+});
+
+test("a fold on a press, the page's own or an attribute's, is paired with the click; any other sound still replaces it (0.3.0)", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const add = (id: string, run: () => void) => {
+      const b = Object.assign(document.createElement('button'), { id, textContent: id, onclick: run });
+      document.querySelector('#main')!.append(b);
+    };
+    add('own-fold', () => window.soundfeel.play('fold'));
+    add('own-bloom-off', () => window.soundfeel.play('bloom', { off: true }));
+    add('own-pair', () => {
+      window.soundfeel.play('tap');
+      window.soundfeel.play('fold');
+    });
+    add('own-bloom', () => window.soundfeel.play('bloom'));
+    const link = (id: string, press: string, run?: () => void) => {
+      const a = Object.assign(document.createElement('a'), { id, href: '#', textContent: id, onclick: run ?? null });
+      a.setAttribute('data-sound-press', press);
+      document.querySelector('#main')!.append(a);
+    };
+    link('attr-fold', 'fold');
+    link('attr-tap', 'tap');
+    link('attr-paired', 'fold', () => window.soundfeel.play('tap'));
+  });
+  await page.click('#own-fold');
+  expect(await heard(page)).toEqual(['fold', 'click']);
+  await page.click('#own-bloom-off');
+  expect(await heard(page)).toEqual(['fold', 'click']);
+  await page.click('#own-pair'); // the page paired it itself: nothing added
+  expect(await heard(page)).toEqual(['tap', 'fold']);
+  await page.click('#own-bloom');
+  expect(await heard(page)).toEqual(['bloom']);
+  // An element's own data-sound-press: a fold gets the click with it, anything else plays alone.
+  await page.click('#attr-fold');
+  expect(await heard(page)).toEqual(['fold', 'click']);
+  await page.click('#attr-tap');
+  expect(await heard(page)).toEqual(['tap']);
+  await page.click('#attr-paired'); // the page's own tap pairs it: nothing added
+  expect(await heard(page)).toEqual(['tap', 'fold']);
+});
+
+test('a stateful button whose handler plays only a fold, without changing its state, gets the click too; a state change still sounds alone (0.3.0 review)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const b = Object.assign(document.createElement('button'), { id: 'stateful-fold', textContent: 'x', onclick: () => window.soundfeel.play('fold') });
+    b.setAttribute('aria-pressed', 'false');
+    document.querySelector('#main')!.append(b);
+  });
+  await page.click('#stateful-fold');
+  expect(await heard(page)).toEqual(['fold', 'click']);
+  await page.click('#like'); // aria-pressed flips: its toggle alone
+  expect(await heard(page)).toEqual(['toggle']);
+});
+
+test('the fold is paired with the click on keyboard activation too: Enter and Space (0.3.0 review)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const b = Object.assign(document.createElement('button'), { id: 'key-fold', textContent: 'x', onclick: () => window.soundfeel.play('fold') });
+    document.querySelector('#main')!.append(b);
+  });
+  for (const key of ['Enter', ' ']) {
+    await page.focus('#key-fold');
+    await page.keyboard.press(key);
+    expect(await heard(page), key).toEqual(['fold', 'click']);
+    await page.waitForTimeout(100);
+  }
+});
+
+test('a button that removes itself as it is pressed still clicks, unless silenced where it was (0.3.0 review)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    for (const [id, where] of [['gone', '#main'], ['gone-quiet', '[data-sound-off]']]) {
+      const b = Object.assign(document.createElement('button'), { id, textContent: id });
+      b.onclick = () => b.remove();
+      document.querySelector(where)!.append(b);
+    }
+  });
+  await page.click('#gone');
+  expect(await heard(page)).toEqual(['click']);
+  await page.click('#gone-quiet');
+  expect(await heard(page)).toEqual([]);
+});
+
+test('open shadow roots: the host decides, as in 0.2.0: silenced, disabled and hover-only hosts are silent (0.3.0 review)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const host = (id: string, tag: string, attrs: Record<string, string>, where = '#main') => {
+      const h = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) h.setAttribute(k, v);
+      h.attachShadow({ mode: 'open' }).innerHTML = `<button id="${id}">${id}</button>`;
+      document.querySelector(where)!.append(h);
+    };
+    host('in-plain', 'x-button', { role: 'button' }); // the control: an enabled button host clicks
+    host('in-silenced', 'div', {}, '[data-sound-off]');
+    host('in-silenced-button', 'x-button', { role: 'button' }, '[data-sound-off]');
+    host('in-disabled', 'x-button', { role: 'button', 'aria-disabled': 'true' });
+    host('in-hover', 'x-button', { role: 'button', 'data-sound-hover': '' });
+  });
+  await page.click('#in-plain');
+  expect(await heard(page)).toEqual(['click']);
+  // Forced: Playwright will not click inside an aria-disabled host, though a visitor's press reaches it.
+  for (const id of ['in-silenced', 'in-silenced-button', 'in-disabled']) {
+    await page.click(`#${id}`, { force: true });
+    expect.soft(await heard(page), id).toEqual([]);
+  }
+  await page.hover('#in-hover');
+  expect(await heard(page)).toEqual(['detent']);
+  await page.click('#in-hover'); // its own attributes wire it: no automatic press
+  expect.soft(await heard(page), 'in-hover').toEqual([]);
+});
+
+test("a sound switch inside an open shadow root: its first press starts sound and leaves it on, as in 0.2.0 (0.3.0 review)", async ({ page }) => {
+  await page.goto('/e2e/auto.html');
+  await page.locator('body[data-ready]').waitFor({ state: 'attached' });
+  await page.evaluate(() => {
+    const h = document.createElement('x-switch');
+    h.attachShadow({ mode: 'open' }).innerHTML = '<button id="shadow-switch" data-sound-toggle>sound</button>';
+    document.querySelector('#main')!.append(h);
+  });
+  await page.click('#shadow-switch');
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => window.soundfeel.isEnabled())).toBe(true);
+});
+
+test('each press keeps its own decision: a click dispatched inside a handler does not take the outer press\'s click (0.3.0 review 2)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const quiet = Object.assign(document.createElement('span'), { id: 'quiet-target' }); // like a hidden file input
+    const b = Object.assign(document.createElement('button'), { id: 'nested', textContent: 'upload', onclick: () => quiet.click() });
+    document.querySelector('#main')!.append(quiet, b);
+  });
+  await page.click('#nested');
+  expect(await heard(page)).toEqual(['click']);
+});
+
+test('a click whose propagation the page stops is silent, and the next press clicks as usual (0.3.0 review 2)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const panel = Object.assign(document.createElement('div'), { id: 'panel' });
+    const b = Object.assign(document.createElement('button'), { id: 'stopper', textContent: 'close' });
+    b.onclick = (e) => {
+      e.stopPropagation();
+      panel.remove();
+    };
+    panel.append(b);
+    document.querySelector('#main')!.append(panel, Object.assign(document.createElement('button'), { id: 'plain-after', textContent: 'plain' }));
+  });
+  await page.click('#stopper');
+  expect(await heard(page)).toEqual([]);
+  await page.click('#plain-after');
+  expect(await heard(page)).toEqual(['click']);
+});
+
+test("the click paired with one press's fold is not another press's answer (0.3.0 review 2)", async ({ page }) => {
+  const messages: string[] = [];
+  await open(page, messages);
+  await page.evaluate(() => window.soundfeel.init({ remember: false, debug: true }));
+  await page.click('#text');
+  await page.waitForTimeout(100);
+  await page.evaluate(() => {
+    for (const [id, note] of [['fold-a', 1], ['fold-b', 5]] as const) {
+      const b = Object.assign(document.createElement('button'), { id, textContent: id, onclick: () => window.soundfeel.play('fold', { note }) });
+      document.querySelector('#main')!.append(b);
+    }
+  });
+  await page.waitForTimeout(50);
+  messages.splice(0);
+  await page.evaluate(() => {
+    (document.querySelector('#fold-a') as HTMLElement).click();
+    (document.querySelector('#fold-b') as HTMLElement).click(); // pressed before the first press's click plays
+  });
+  await page.waitForTimeout(150);
+  const clicks = messages.filter((m) => m.includes('click, from <button#fold-'));
+  // Both presses ask for their click. The second, under 14 ms after the first, is a fast repeat of the same sound
+  // and dropped as any is; it must not be taken for an answer by the first press's click.
+  expect(clicks).toEqual([
+    'info: [soundfeel] played click, from <button#fold-a> "fold-a"',
+    'info: [soundfeel] skipped click, from <button#fold-b> "fold-b": the same sound played a moment ago',
+  ]);
+});
+
+test('one press that plays a fold and changes a state: the state change answers it, no click (0.3.0 review 2)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const b = Object.assign(document.createElement('button'), { id: 'fold-and-state', textContent: 'x' });
+    b.setAttribute('aria-pressed', 'false');
+    b.onclick = () => {
+      window.soundfeel.play('fold');
+      b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+    };
+    document.querySelector('#main')!.append(b);
+  });
+  await page.click('#fold-and-state');
+  expect(await heard(page)).toEqual(['fold', 'toggle']);
+});
+
+test('a menu button whose role=dialog menu is removed as it closes: fold and click (0.3.0 review 2)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const b = Object.assign(document.createElement('button'), { id: 'menu-dialog', textContent: 'menu' });
+    b.setAttribute('aria-expanded', 'false');
+    b.onclick = () => {
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      b.setAttribute('aria-expanded', String(open));
+      if (open) {
+        const m = Object.assign(document.createElement('div'), { id: 'the-menu', textContent: 'items' });
+        m.setAttribute('role', 'dialog');
+        document.querySelector('#main')!.append(m);
+      } else document.querySelector('#the-menu')!.remove();
+    };
+    document.querySelector('#main')!.append(b);
+  });
+  await page.click('#menu-dialog');
+  expect(await heard(page)).toEqual(['bloom']); // its lift is the same action, under 60 ms after
+  await page.waitForTimeout(100);
+  await page.click('#menu-dialog');
+  expect(await heard(page)).toEqual(['fold', 'click']); // its falling lift is dropped the same way
+});
+
+test('a press plays what its element said when pressed, though the handler removes the attribute (0.3.0 review 3)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    for (const [id, press] of [['nav-tap', 'tap'], ['nav-fold', 'fold']]) {
+      const a = Object.assign(document.createElement('a'), { id, href: '#', textContent: id });
+      a.setAttribute('data-sound-press', press);
+      a.onclick = () => {
+        a.setAttribute('aria-current', 'page'); // a client-side router marking the current page's link
+        a.removeAttribute('data-sound-press');
+      };
+      document.querySelector('#main')!.append(a);
+    }
+  });
+  await page.click('#nav-tap');
+  expect.soft(await heard(page), 'tap').toEqual(['tap']);
+  await page.click('#nav-fold');
+  expect.soft(await heard(page), 'fold').toEqual(['fold', 'click']);
+});
+
+test("an element's own data-sound-press plays its on version, whatever the site's tuning says about off, as in 0.2.0 (0.3.0 review 4)", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    window.soundfeel.init({ remember: false, tuning: { lift: { off: true } } });
+    const b = Object.assign(document.createElement('button'), { id: 'press-lift', textContent: 'lift' });
+    b.setAttribute('data-sound-press', 'lift');
+    document.querySelector('#main')!.append(b);
+  });
+  await page.click('#text'); // the new instance's first gesture
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__heard.splice(0));
+  await page.click('#press-lift');
+  expect(await heard(page)).toEqual(['lift']);
+});
+
+test('a handler that calls init() again, or destroy() then init(), still has its press answered; destroy() alone silences it (0.3.0 review 4)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const add = (id: string, run: () => void, press?: string) => {
+      const b = Object.assign(document.createElement('button'), { id, textContent: id, onclick: run });
+      if (press) b.setAttribute('data-sound-press', press);
+      document.querySelector('#main')!.append(b);
+    };
+    const again = () => window.soundfeel.init({ remember: false });
+    add('reinit', again);
+    add('reinit-tap', again, 'tap');
+    add('destroy-init', () => {
+      window.soundfeel.destroy();
+      again();
+    });
+    add('destroy-only', () => window.soundfeel.destroy());
+  });
+  for (const [id, expected] of [['reinit', ['click']], ['reinit-tap', ['tap']], ['destroy-init', ['click']], ['destroy-only', []]] as const) {
+    await page.click(`#${id}`);
+    expect.soft(await heard(page), id).toEqual(expected);
+    await page.waitForTimeout(100);
+  }
+});
+
+test('a press no listener saw begin is decided as it bubbles, as in 0.2.0: init() in the handler starts sound with that press (0.3.0 review 5)', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const add = (id: string, run: () => void, press?: string, where = '#main') => {
+      const b = Object.assign(document.createElement('button'), { id, textContent: id, onclick: run });
+      if (press) b.setAttribute('data-sound-press', press);
+      document.querySelector(where)!.append(b);
+    };
+    const start = () => window.soundfeel.init({ remember: false });
+    add('first-auto', start);
+    add('first-tap', start, 'tap');
+    // A preview panel the sound was first given, and a button outside it that widens it to the page.
+    const preview = Object.assign(document.createElement('section'), { id: 'preview' });
+    document.querySelector('#main')!.append(preview);
+    add('widen', () => window.soundfeel.init({ remember: false, root: document }), 'tap');
+    // A press silenced where it was pressed stays silent, though the handler lifts the silence: it was decided.
+    const quiet = Object.assign(document.createElement('div'), { id: 'lifted' });
+    quiet.setAttribute('data-sound-off', '');
+    document.querySelector('#main')!.append(quiet);
+    add('unsilence', () => quiet.removeAttribute('data-sound-off'), undefined, '#lifted');
+  });
+  for (const id of ['first-auto', 'first-tap']) {
+    await page.evaluate(() => window.soundfeel.destroy()); // no instance: this press starts the first
+    await page.click(`#${id}`);
+    expect.soft(await heard(page), id).toEqual([id === 'first-tap' ? 'tap' : 'click']);
+    await page.waitForTimeout(100);
+  }
+  await page.evaluate(() => window.soundfeel.init({ remember: false, root: document.querySelector('#preview')! }));
+  await page.click('#widen');
+  expect.soft(await heard(page), 'widen').toEqual(['tap']);
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.soundfeel.init({ remember: false }));
+  await page.click('#text');
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__heard.splice(0));
+  await page.click('#unsilence');
+  expect.soft(await heard(page), 'unsilence').toEqual([]);
 });
 
 test('outcomes: a submit refused by validation plays error, not a click; an alert plays error; a status is silent', async ({ page }) => {

@@ -13,7 +13,7 @@ Modal synthesis is textbook, and there are other small synth libraries for the w
 for interface sound specifically: physically modelled, varied, tunable sounds with a musical system and sensible
 defaults.
 
-23 core sounds in 15 KB, minified and gzipped. With the optional extended catalogue, 163 built-in sounds and 10
+23 core sounds in 16 KB, minified and gzipped. With the optional extended catalogue, 163 built-in sounds and 10
 materials. No runtime dependencies. ESM with types.
 
 ## Install
@@ -60,8 +60,8 @@ On by default; `init({ auto: false })` turns it off. It is sparse on purpose:
   clicks as you read is noise, and a press sound on a link that loads a page is cut off.
 - Buttons click when pressed (`click`), unless the press does something with its own sound: a toggle button, a
   switch or a checkbox sounds like a switch (`toggle`, softer and lower turning off); disclosures and dialogs open
-  and close with a swell; a submit refused by validation plays `error`. One sound per action (decided by timing;
-the exact rules are in `llms.txt`).
+  and close with a swell (a press that closes a dialog also clicks: the fold starts quiet); a submit refused by
+  validation plays `error`. One sound per action (decided by timing; the exact rules are in `llms.txt`).
 - Radios, selects and tabs `tap`; sliders with a few steps `tick` at each; urgent alerts (`role=alert`) shown on
   the page play `error` (one visually hidden for screen readers alone, such as a client-side router's route
   announcer, does not); drag and drop plays `pickup` and `knock`.
@@ -103,6 +103,9 @@ play('tinkle', { note: 5 });            // the fifth note of the key
 play('knock', { intensity: 0.8 });      // harder: louder and brighter
 play('fold', { note: 4, level: 0.7 });  // the chord on degree 4, a little quieter
 ```
+
+The fold starts quiet, so on a press it is paired with a struck sound at the same moment:
+`play('tap'); play('fold', { note: 4 })`. Automatic mode and `data-sound-press="fold"` add the `click` for you.
 
 **Materials.** One setting changes what every mechanical sound is made of:
 
@@ -153,7 +156,7 @@ init({ key: { tonic: 'D', scale: [0, 2, 4, 7, 9] } }); // D major pentatonic
 | `discard` | mechanical | a swish down, then a soft knock in the bin | deleting, moving to the bin |
 | `tinkle` | chime | a small glassy note, rings half a second | something appearing or completing |
 | `bell` | chime | a small tuned bell with a slow warble | a message or reminder: attention without alarm |
-| `fold` | swell | a chord in reverse, swelling into its root, plucked at the start | going to a section (one chord degree per section) |
+| `fold` | swell | a chord in reverse, swelling into its root; starts quiet | going to a section (one chord degree per section), paired with a struck sound on a press |
 | `bloom` | swell | the same chord struck low to high and left to ring | opening something: an article, a dialog (off: the fold, closing) |
 | `lift` | swell | one soft tone sliding up an octave | forward or up: next, expand, send |
 | `settle` | swell | one soft tone sliding down an octave | back or down: previous, collapse, dismiss |

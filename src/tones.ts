@@ -68,23 +68,17 @@ export function renderTinkle(f: number, intensity: number, seed: number, sr = 48
 /**
  * The fold: the notes of a chord (`notes`, Hz, low to high) struck one after
  * another, then played backwards, so each swells in and they close down to
- * one, landing at the very end.
- * A reversed sound alone starts from nothing, and on a press that feels late,
- * so a short soft pluck of the landing note is laid over the start: the press
- * is heard at once, then the swell runs into the landing. A version with no
- * reverse at all (struck notes running downward) lost the character.
+ * one, landing at the very end. A version with no reverse at all (struck notes
+ * running downward) lost the character.
+ * It starts quiet (a twentieth of its peak in the first 5 ms), so on a press it
+ * is paired with a struck sound played at the same moment (page.ts adds the
+ * click: see its click handler). Until 0.3.0 a soft pluck of the landing note
+ * was laid over the start instead; the owner chose the pairing over it.
  *
- * `stage` stops the construction early, so the tests can show what each step
- * does: 'struck' is the notes before reversing, 'reversed' is without the
- * pluck, 'full' (the default) is what plays. Each is scaled to `level`.
+ * `stage` 'struck' stops before the reverse, so the tests can show what it
+ * does; 'reversed' (the default) is what plays. Each is scaled to `level`.
  */
-export function renderFold(
-  notes: number[],
-  seconds: number,
-  level: number,
-  sr = 48000,
-  stage: 'struck' | 'reversed' | 'full' = 'full',
-): Float32Array {
+export function renderFold(notes: number[], seconds: number, level: number, sr = 48000, stage: 'struck' | 'reversed' = 'reversed'): Float32Array {
   const out = new Float32Array(Math.round(seconds * sr));
   notes.forEach((f, i) => {
     const at = seconds * 0.07 * i;
@@ -92,8 +86,7 @@ export function renderFold(
     // well up at the start instead of rising from nothing (that read as a late start).
     ring(out, at, f, (seconds - at) * 2, 1 - 0.12 * i, sr, 0.004);
   });
-  if (stage !== 'struck') out.reverse();
-  if (stage === 'full') ring(out, 0, notes[0], seconds * 0.5, 0.4, sr, 0.001); // the pluck on the press
+  if (stage === 'reversed') out.reverse();
   return shape(out, level, 0.0005, 0.012, sr);
 }
 

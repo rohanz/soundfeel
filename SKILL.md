@@ -91,7 +91,9 @@ markup (`<nav>`) over adding `data-sound-hover`. Do not add hover to links in ru
 - **Navigation swells, only with client-side navigation** (a router, Astro view transitions):
   `data-sound-hover data-sound-press="fold" data-sound-note="4"` on section links, a different degree per section
   (home 1, work 4, writing 6, about 5). Own attributes replace the automatic choice, so write the hover too. The
-  hover and the fold are the one allowed pair of sounds on one element: arriving, then going.
+  hover and the fold are the one allowed pair of sounds on one element: arriving, then going. The fold starts
+  quiet, so the library plays the `click` with it on the press; to pair it with another struck sound, play that
+  in the link's own click handler (`play('tap')`), which replaces the click.
 
 Stop there. Every addition is a sound the visitor hears again and again.
 
@@ -115,8 +117,10 @@ with `import 'soundfeel/more/materials'` beside a family.
   after a request.
 - No different hover sound per element; no hover sound on text links or buttons.
 - No raising `level` above 1, and no `pad()` unless the owner asks for an ambient sound.
-- No two sounds for one moment. A press and, later, its outcome are two moments; so are a nav link's hover and
-  its fold.
+- No two sounds for one moment, except a fold on a press: it starts quiet, so it always comes with a struck sound
+  (`play('tap'); play('fold')` in code; the library adds the click for automatic buttons and
+  `data-sound-press="fold"`). A press and, later, its outcome are two moments; so are a nav link's hover and its
+  fold.
 - No `bell` or `notify` for frequent events: they ring for over a second.
 - Do not add dependencies beyond soundfeel, or audio files; everything is in the one package.
 - Do not change the library's defaults to make sounds more noticeable. Quiet is the design.
