@@ -1,7 +1,7 @@
 // Scrolling under a still mouse pointer: when the browser reports the pointer over a new hover-sounding element,
 // it highlights, and it should click too. Browsers report this at their own pace (after the scroll moves, not per
 // pixel), so the test counts sounds against the number of links that passed under the pointer.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 declare global {
   interface Window {

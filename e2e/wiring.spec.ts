@@ -2,7 +2,7 @@
 // the library: an init script wraps the Web Audio API and records every
 // AudioContext made and every buffer started (with its peak), so the library
 // needs no test hooks.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 declare global {
   interface Window {

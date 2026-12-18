@@ -30,6 +30,15 @@ npm run check       # typecheck + unit + e2e + size, everything before calling w
 node scripts/size.mjs   # built size, minified and gzipped
 ```
 
+The browser tests pass at any output rate. A page's AudioContext runs at the machine's default output rate (48 kHz,
+or 44.1 kHz on Bluetooth headphones); `e2e/auto.spec.ts` tells sounds apart by buffer length and shape, and its hook
+records those in samples at 48 kHz whatever the rate (`at48` in `open()`), so `nameOf` and every length it asserts
+are written once, at 48 kHz. (Until 2026-12-18 it compared raw lengths, and a 44.1 kHz output failed 20 tests with
+names like `unknown(14112)`.) Specs import `test` and `expect` from `e2e/test.ts`, not `@playwright/test`: it adds
+`AUDIO_RATE`, which runs every AudioContext in the tests at a rate of your choice, so a rate can be checked without
+changing the output device (`AUDIO_RATE=48000 npx playwright test --project=chromium`; 44100 and 22050 pass too).
+The library itself never asks for a rate.
+
 Playwright is pinned to 1.64.0 because that matches the Chromium already cached on the owner's machine
 (`~/Library/Caches/ms-playwright/chromium_headless_shell-1248`). Upgrading it needs `npx playwright install chromium`.
 
@@ -79,6 +88,16 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   with `test/core-0.1.0.json` and `test/core-cases.ts`: the core's renders against 0.1.0's own; the data was written
   by `scripts/core-0.1.0.ts` run in a checkout of the 0.1.0 commit (38eab2a), not to be regenerated from current code.
 - `CHANGELOG.md`: changes per version, in the package.
+- `assets/logo/`: the logo (a block with a slot and a tab home in it; accent `#ff5c38`, light `#f3f1ea`, dark
+  `#101214`). `lockup.svg` (mark and wordmark on their own dark panel) is the image at the top of `README.md`;
+  `lockup-on-light.svg`, `lockup-on-dark.svg`, `mark-on-light.svg` and `mark-on-dark.svg` are the same without a
+  ground; `favicon.svg` (follows light and dark) and `favicon.ico` are the demo page's icon. They are copies: the
+  source is the owner's local `soundfeel-logo` folder beside this one (`final.py` builds `final/`, whose
+  `README.md` has the colours and the clear-space rule), so change them there and copy, never here by hand. Not in
+  the npm package (`files` in `package.json`): the README names the image by its absolute raw GitHub address, so it
+  shows on the npm page too, and a README published to npm keeps showing whatever is on `main`. One image on a
+  dark panel is used, not a light and dark pair in `<picture>`, because it was not confirmed that the npm page
+  honours `<picture>` (if it strips it and keeps the `<img>` inside, the pair can replace the panel).
 - `README.md`, `llms.txt`, `SKILL.md`: public docs. `llms.txt` is the full reference; `SKILL.md` is the procedure
   for an agent adding sound to a site.
 

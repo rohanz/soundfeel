@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/rohanz/soundfeel/main/assets/logo/lockup.svg" alt="soundfeel" width="340">
+</p>
+
 # soundfeel
 
 Interface sounds for the web, computed in the browser: no audio files. Clicks, detents and switches come from a

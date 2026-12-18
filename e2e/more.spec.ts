@@ -1,6 +1,6 @@
 // The extended catalogue in a real browser: once dist/more.js is imported, its sounds play by attribute and by
 // play(), take tuning and the new materials, appear in the debug log, and automatic mode still uses only the core.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 
 declare global {
   interface Window {

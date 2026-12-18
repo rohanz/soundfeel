@@ -6,7 +6,8 @@ import { extname, join, normalize } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
 const port = Number(process.env.PORT ?? 4173);
-const types = new Map([['.html', 'text/html'], ['.js', 'text/javascript'], ['.css', 'text/css'], ['.json', 'application/json'], ['.txt', 'text/plain'], ['.md', 'text/plain']]);
+const types = new Map([['.html', 'text/html'], ['.js', 'text/javascript'], ['.css', 'text/css'], ['.json', 'application/json'], ['.txt', 'text/plain'], ['.md', 'text/plain'],
+  ['.svg', 'image/svg+xml'], ['.ico', 'image/x-icon']]); // a browser ignores an SVG favicon served as anything else
 
 createServer(async (req, res) => {
   let path;

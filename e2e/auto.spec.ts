@@ -1,6 +1,6 @@
 // Automatic mode in real Chromium: what ordinary elements sound like with no markup, what stays silent, and how
 // attributes override and silence it. Sounds are told apart from outside the library by their length and shape.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 type Start = { length: number; peakAt: number; peak: number; rising: boolean; crossings: number };
 declare global {
@@ -10,7 +10,9 @@ declare global {
 }
 
 // Which sound a started buffer was, from its length in samples at 48 kHz (ranges measured over 60 seeds) and,
-// where two overlap, from where its peak falls (the detent's snap comes 7 ms in; a tap peaks at once).
+// where two overlap, from where its peak falls (the detent's snap comes 7 ms in; a tap peaks at once). The hook in
+// open() records length, peakAt and crossings in samples at 48 kHz whatever the context's rate (the default output's:
+// 44.1 kHz on Bluetooth headphones), so these numbers and the lengths asserted below hold at any rate.
 function nameOf({ length, peakAt, rising }: Start): string {
   if (length === 15360) return rising ? 'lift' : 'settle'; // a disclosure's lift, and its off version
   if (length === 14400) return 'bloom';
@@ -34,6 +36,7 @@ async function open(page: Page, messages: string[] = []) {
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
       const d = this.buffer!.getChannelData(0);
+      const at48 = (n: number) => Math.round((n * 48000) / this.context.sampleRate); // samples at 48 kHz
       let peakAt = 0;
       for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > Math.abs(d[peakAt])) peakAt = i;
       // Zero crossings in the first and last quarter: more at the end means the pitch rose.
@@ -44,11 +47,11 @@ async function open(page: Page, messages: string[] = []) {
       };
       const q = Math.floor(d.length / 4);
       window.__heard.push({
-        length: d.length,
-        peakAt,
+        length: at48(d.length),
+        peakAt: at48(peakAt),
         peak: Math.abs(d[peakAt]),
         rising: crossings(3 * q, d.length) > crossings(0, q),
-        crossings: crossings(0, d.length) / d.length,
+        crossings: crossings(0, d.length) / at48(d.length),
       });
       return start.apply(this, args);
     };
@@ -354,12 +357,16 @@ test("the click paired with one press's fold is not another press's answer (0.3.
   });
   await page.waitForTimeout(150);
   const clicks = messages.filter((m) => m.includes('click, from <button#fold-'));
-  // Both presses ask for their click. The second, under 14 ms after the first, is a fast repeat of the same sound
-  // and dropped as any is; it must not be taken for an answer by the first press's click.
-  expect(clicks).toEqual([
-    'info: [soundfeel] played click, from <button#fold-a> "fold-a"',
+  // Both presses ask for their click; the second must not be taken for an answer by the first press's click
+  // ("replaced by the sound this press caused"). Whether the second then plays depends on when its timer runs: under
+  // 14 ms after the first it is a fast repeat of the same sound and dropped as any is, later it plays. Both are
+  // right, and a busy machine (Firefox, three browsers at once) gives either, so the test accepts both.
+  expect(clicks).toHaveLength(2);
+  expect(clicks[0]).toBe('info: [soundfeel] played click, from <button#fold-a> "fold-a"');
+  expect([
+    'info: [soundfeel] played click, from <button#fold-b> "fold-b"',
     'info: [soundfeel] skipped click, from <button#fold-b> "fold-b": the same sound played a moment ago',
-  ]);
+  ]).toContain(clicks[1]);
 });
 
 test('one press that plays a fold and changes a state: the state change answers it, no click (0.3.0 review 2)', async ({ page }) => {

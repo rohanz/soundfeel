@@ -1,5 +1,5 @@
 // The audition page: every sound plays and draws, with no console errors.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 
 test('the demo page plays and draws every sound without console errors', async ({ page }) => {
   test.setTimeout(240000); // every sound, core and catalogue, is played and drawn once
