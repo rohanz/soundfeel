@@ -63,9 +63,15 @@ describe('one render per sound', () => {
     for (const n of all) {
       for (const options of [{}, { note: 29 }, { note: -21 }, { chord: WIDE }, { seconds: 2, ring: 3, tone: 3, intensity: 1 }]) {
         renderSound(n, options, { sampleRate: 8000 }); // first use: anything a sound builds once is built
-        rec.collecting = 0;
-        renderSound(n, options, { sampleRate: 8000 });
-        expect(rec.collecting, `${n} ${JSON.stringify(options)}`).toBeLessThan(1);
+        // Best of three: this is a wall-clock time, and one sample on a busy machine (a pause for garbage
+        // collection, another process taking the core) ran to 1.3 ms for a different sound on each run.
+        let best = Infinity;
+        for (let i = 0; i < 3; i++) {
+          rec.collecting = 0;
+          renderSound(n, options, { sampleRate: 8000 });
+          best = Math.min(best, rec.collecting);
+        }
+        expect(best, `${n} ${JSON.stringify(options)}`).toBeLessThan(1);
       }
     }
   });

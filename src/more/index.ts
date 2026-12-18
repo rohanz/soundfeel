@@ -34,7 +34,7 @@ export const catalogue = Object.fromEntries(FAMILIES.map((f) => [f, byFamily[f]]
 export const catalogueMaterials = Object.keys(moreMaterials);
 /**
  * The batches the owner has listened to and kept. Batch 1 approved 2026-12-18 with no changes; batches 2 to 4 the
- * same day, with no changes but a new name for one material (drafted as bamboo, now clay). A later batch stays out
+ * same day, with no changes but a new name for one material (drafted as bamboo, now terracotta). A later batch stays out
  * of here, and out of test/more-fingerprints.json, until it is approved.
  */
 const APPROVED_THROUGH = 4;

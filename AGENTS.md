@@ -1,8 +1,9 @@
 # AGENTS.md: maintaining soundfeel
 
 A small TypeScript library of synthesised interface sounds for websites. Working name of the folder is
-`ui-sound-lib`; the package name is `detent` (see "Naming" to rename). Nothing is published yet: no npm release,
-no git remote.
+`ui-sound-lib`; the package name is `soundfeel` (see "Naming"). The public repository is
+github.com/rohanz/soundfeel, branch `main`. The owner publishes to npm himself; check `npm view soundfeel version`
+for what is released.
 
 ## Commands
 
@@ -187,8 +188,7 @@ Playwright is pinned to 1.64.0 because that matches the Chromium already cached 
   `test/docs-routes.test.ts` holds README, llms.txt and SKILL.md to that.
 - **Renaming a catalogue material** is changing its key in `MATERIALS` (`src/more/materials.ts`), then
   `npm run options-table` (the docs' material lists are generated) and `npx tsx scripts/fingerprints.ts` (the
-  fingerprints are keyed by material name; check git shows only the key changed). `clay` is not settled: the owner
-  expects a different name (it sits next to `ceramic`).
+  fingerprints are keyed by material name; check git shows only the key changed).
 - **Dropping a sound**: delete its entry, then `npm run options-table` and the counts in the docs. If a phrase uses
   it (grep its family record, e.g. `instruments.woodblock`), rebuild or drop the phrase too.
 - **Plastic is the sounds as designed.** `madeOf(recipe, 'plastic')` returns the recipe object itself; a test checks
@@ -312,7 +312,8 @@ made under the old name and still say `detent` there; they are not part of the p
 ## Not done yet
 
 - **Extended catalogue**: all four batches approved by the owner on 2026-12-18 (140 sounds, and the materials
-  rubber, ceramic, paper, stone, brass and clay; clay was drafted as "bamboo" and renamed at his request), with no
+  rubber, ceramic, paper, stone, brass and terracotta; terracotta was drafted as "bamboo", then "clay", and
+  named by him), with no
   other changes. Tried and dropped along the way: felt (4.7 from rubber), leaves (4.3 from openhat, a paper rustle
   by spectrum), musicbox (the core tine is a music-box tooth), and as near-duplicates of core sounds in batch 1,
   marble, a light switch, a pen click and a glockenspiel. To be published as 0.2.0, the first version with the

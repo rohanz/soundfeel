@@ -42,10 +42,11 @@ const MATERIALS: Record<string, { about: string; batch: number; physics: Physics
     batch: 2,
     physics: { ring: 2.6, slope: 0.25, spread: 0.98, contact: 1.2, noise: 0.3, noiseHz: 0.9, level: 0.8 },
   },
-  // Clay (an unglazed pot): hollow and earthy. Rings as long as plastic, but the second darkest of all (only
+  // Terracotta (an unglazed pot): hollow and earthy. Rings as long as plastic, but the second darkest of all (only
   // rubber is darker), with its upper modes drawn closest together of any material. First drafted as "bamboo";
-  // renamed 2026-12-18, since it sounds more like a clay pot than like wood.
-  clay: {
+  // then "clay"; the owner chose terracotta on 2026-12-18, since it sounds like a fired pot, not wood, and
+  // "clay" sat too close to ceramic.
+  terracotta: {
     about: 'hollow and earthy, like an unglazed pot: a dark knock with a moderate ring',
     batch: 2,
     physics: { ring: 1.0, slope: 0.5, spread: 0.72, contact: 1.4, noise: 0.9, noiseHz: 0.6, level: 1.16 },
